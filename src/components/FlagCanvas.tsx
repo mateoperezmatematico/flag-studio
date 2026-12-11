@@ -1,0 +1,701 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  ArrowDown,
+  ArrowUp,
+  Code2,
+  Copy,
+  FlipHorizontal2,
+  FlipVertical2,
+  Maximize2,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import type { FlagDocument, FlagLayer, GuideStyle, PositionedLayer } from '../types/flag';
+import { getFlagCutPath, getFlagDimensions, getLayerBox, isPositionedLayer } from '../utils/flagGeometry';
+import { LayerRenderer } from './LayerRenderer';
+
+interface FlagCanvasProps {
+  doc: FlagDocument;
+  selectedLayer: FlagLayer | null;
+  guideStyle: GuideStyle;
+  onSelectLayer: (id: string | null) => void;
+  onUpdateLayer: (id: string, patch: Partial<FlagLayer>, recordHistory?: boolean) => void;
+  onCommitSnapshot: (snapshot: FlagDocument) => void;
+  onAlignLayer: (id: string, align: 'center-x' | 'center-y' | 'center' | 'hoist' | 'fly' | 'canton') => void;
+  onMoveStep: (id: string, delta: -1 | 1) => void;
+  onDuplicate: (id: string) => void;
+  onDelete: (id: string) => void;
+  onOpenEditSvg: (layerId: string) => void;
+  onDropSvgFile: (svgText: string, fileName: string) => void;
+}
+
+type DragMode =
+  | {
+      kind: 'move';
+      layerId: string;
+      startClientX: number;
+      startClientY: number;
+      origX: number;
+      origY: number;
+      snapshot: FlagDocument;
+    }
+  | {
+      kind: 'resize';
+      layerId: string;
+      handle: string;
+      startClientX: number;
+      startClientY: number;
+      origX: number;
+      origY: number;
+      origW: number;
+      origH: number;
+      snapshot: FlagDocument;
+    }
+  | {
+      kind: 'rotate';
+      layerId: string;
+      cxScreen: number;
+      cyScreen: number;
+      startAngle: number;
+      origRot: number;
+      snapshot: FlagDocument;
+    }
+  | {
+      kind: 'pan';
+      startClientX: number;
+      startClientY: number;
+      origPanX: number;
+      origPanY: number;
+    };
+
+export function FlagCanvas({
+  doc,
+  selectedLayer,
+  guideStyle,
+  onSelectLayer,
+  onUpdateLayer,
+  onCommitSnapshot,
+  onAlignLayer,
+  onMoveStep,
+  onDuplicate,
+  onDelete,
+  onOpenEditSvg,
+  onDropSvgFile,
+}: FlagCanvasProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [zoom, setZoom] = useState(0.85);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [spacePressed, setSpacePressed] = useState(false);
+  const [drag, setDrag] = useState<DragMode | null>(null);
+  const [snapGuides, setSnapGuides] = useState<{ x: number | null; y: number | null }>({
+    x: null,
+    y: null,
+  });
+  const [fileDragOver, setFileDragOver] = useState(false);
+
+  const { width: canvasW, height: canvasH } = getFlagDimensions(doc.ratioW, doc.ratioH);
+  const cutPath = getFlagCutPath(doc.cut, canvasW, canvasH);
+
+  const cantonDiv = doc.layers.find((l) => l.type === 'division' && l.kind === 'canton');
+  const cantonW =
+    cantonDiv && cantonDiv.type === 'division' ? canvasW * cantonDiv.cantonWidth : canvasW * 0.44;
+  const cantonH =
+    cantonDiv && cantonDiv.type === 'division' ? canvasH * cantonDiv.cantonHeight : canvasH * 0.52;
+
+  const fitZoom = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    const padX = 96;
+    const padY = 120;
+    const zx = (el.clientWidth - padX) / canvasW;
+    const zy = (el.clientHeight - padY) / canvasH;
+    const next = Math.max(0.25, Math.min(1.5, Math.min(zx, zy)));
+    setZoom(Number(next.toFixed(2)));
+    setPan({ x: 0, y: 0 });
+  };
+
+  useEffect(() => {
+    fitZoom();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.ratioW, doc.ratioH]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) {
+        setSpacePressed(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpacePressed(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!drag) return;
+
+    const getSvgScale = () => {
+      const el = svgRef.current;
+      if (!el) return 1;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 ? canvasW / rect.width : 1;
+    };
+
+    const onMove = (e: PointerEvent) => {
+      if (drag.kind === 'pan') {
+        setPan({
+          x: drag.origPanX + (e.clientX - drag.startClientX),
+          y: drag.origPanY + (e.clientY - drag.startClientY),
+        });
+        return;
+      }
+
+      if (drag.kind === 'rotate') {
+        const ang = (Math.atan2(e.clientY - drag.cyScreen, e.clientX - drag.cxScreen) * 180) / Math.PI;
+        let nextRot = drag.origRot + (ang - drag.startAngle);
+        if (e.shiftKey) {
+          nextRot = Math.round(nextRot / 15) * 15;
+        }
+        nextRot = (((nextRot + 180) % 360) + 360) % 360 - 180;
+        onUpdateLayer(drag.layerId, { rotation: Math.round(nextRot) }, false);
+        return;
+      }
+
+      const scale = getSvgScale();
+      const dxSvg = (e.clientX - drag.startClientX) * scale;
+      const dySvg = (e.clientY - drag.startClientY) * scale;
+
+      if (drag.kind === 'move') {
+        let nx = drag.origX + dxSvg / canvasW;
+        let ny = drag.origY + dySvg / canvasH;
+        let gx: number | null = null;
+        let gy: number | null = null;
+
+        if (!e.altKey) {
+          const snapTargets = [0.25, 1 / 3, 0.5, 2 / 3, 0.75];
+          const threshX = 10 / canvasW;
+          const threshY = 10 / canvasH;
+          for (const t of snapTargets) {
+            if (Math.abs(nx - t) < threshX) {
+              nx = t;
+              gx = t * canvasW;
+              break;
+            }
+          }
+          for (const t of snapTargets) {
+            if (Math.abs(ny - t) < threshY) {
+              ny = t;
+              gy = t * canvasH;
+              break;
+            }
+          }
+        }
+        setSnapGuides({ x: gx, y: gy });
+        onUpdateLayer(
+          drag.layerId,
+          { x: Number(nx.toFixed(4)), y: Number(ny.toFixed(4)) },
+          false
+        );
+      } else if (drag.kind === 'resize') {
+        const dW = dxSvg / canvasH;
+        const dH = dySvg / canvasH;
+        let nw = drag.origW;
+        let nh = drag.origH;
+
+        if (drag.handle.includes('e')) nw = Math.max(0.04, drag.origW + dW * 2);
+        if (drag.handle.includes('w')) nw = Math.max(0.04, drag.origW - dW * 2);
+        if (drag.handle.includes('s')) nh = Math.max(0.04, drag.origH + dH * 2);
+        if (drag.handle.includes('n')) nh = Math.max(0.04, drag.origH - dH * 2);
+
+        if (e.shiftKey || drag.handle.length === 2) {
+          const aspect = drag.origW / Math.max(0.01, drag.origH);
+          if (Math.abs(dW) >= Math.abs(dH)) {
+            nh = Math.max(0.04, nw / aspect);
+          } else {
+            nw = Math.max(0.04, nh * aspect);
+          }
+        }
+
+        onUpdateLayer(
+          drag.layerId,
+          { width: Number(nw.toFixed(4)), height: Number(nh.toFixed(4)) },
+          false
+        );
+      }
+    };
+
+    const onUp = () => {
+      if (drag.kind !== 'pan') {
+        onCommitSnapshot(drag.snapshot);
+      }
+      setDrag(null);
+      setSnapGuides({ x: null, y: null });
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [drag, canvasW, canvasH, onUpdateLayer, onCommitSnapshot]);
+
+  const handleLayerPointerDown = (e: React.PointerEvent<SVGGElement>, layer: FlagLayer) => {
+    if (spacePressed || e.button === 1) return;
+    e.stopPropagation();
+    onSelectLayer(layer.id);
+    if (layer.locked || !isPositionedLayer(layer)) return;
+    setDrag({
+      kind: 'move',
+      layerId: layer.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: layer.x,
+      origY: layer.y,
+      snapshot: JSON.parse(JSON.stringify(doc)) as FlagDocument,
+    });
+  };
+
+  const handleBgPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (spacePressed || e.button === 1) {
+      e.preventDefault();
+      setDrag({
+        kind: 'pan',
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origPanX: pan.x,
+        origPanY: pan.y,
+      });
+      return;
+    }
+    if (e.target === e.currentTarget) {
+      onSelectLayer(null);
+    }
+  };
+
+  const startResize = (e: React.PointerEvent, layer: PositionedLayer, handle: string) => {
+    e.stopPropagation();
+    if (layer.locked) return;
+    setDrag({
+      kind: 'resize',
+      layerId: layer.id,
+      handle,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: layer.x,
+      origY: layer.y,
+      origW: layer.width,
+      origH: layer.height,
+      snapshot: JSON.parse(JSON.stringify(doc)) as FlagDocument,
+    });
+  };
+
+  const startRotate = (e: React.PointerEvent, layer: PositionedLayer) => {
+    e.stopPropagation();
+    if (layer.locked || !svgRef.current) return;
+    const rect = svgRef.current.getBoundingClientRect();
+    const cxScreen = rect.left + layer.x * rect.width;
+    const cyScreen = rect.top + layer.y * rect.height;
+    const startAngle = (Math.atan2(e.clientY - cyScreen, e.clientX - cxScreen) * 180) / Math.PI;
+    setDrag({
+      kind: 'rotate',
+      layerId: layer.id,
+      cxScreen,
+      cyScreen,
+      startAngle,
+      origRot: layer.rotation,
+      snapshot: JSON.parse(JSON.stringify(doc)) as FlagDocument,
+    });
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setFileDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && (file.name.toLowerCase().endsWith('.svg') || file.type === 'image/svg+xml')) {
+      const text = await file.text();
+      onDropSvgFile(text, file.name.replace(/\.svg$/i, ''));
+    }
+  };
+
+  const selPositioned =
+    selectedLayer && selectedLayer.visible && isPositionedLayer(selectedLayer) ? selectedLayer : null;
+  const selBox = selPositioned ? getLayerBox(selPositioned, canvasW, canvasH) : null;
+
+  return (
+    <main
+      ref={containerRef}
+      onPointerDown={handleBgPointerDown}
+      onWheel={(e) => {
+        if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > 0) {
+          const factor = e.deltaY < 0 ? 1.07 : 0.93;
+          setZoom((z) => Number(Math.max(0.2, Math.min(3, z * factor)).toFixed(2)));
+        }
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setFileDragOver(true);
+      }}
+      onDragLeave={() => setFileDragOver(false)}
+      onDrop={handleDrop}
+      className={`flex-1 relative bg-[#0D0F14] overflow-hidden flex items-center justify-center select-none ${
+        spacePressed ? 'cursor-grab active:cursor-grabbing' : ''
+      }`}
+    >
+      {/* Subtle Radial Studio Spotlight */}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 48%, rgba(56,189,248,0.06) 0%, rgba(13,15,20,0) 65%)',
+        }}
+      />
+
+      {/* Drop overlay */}
+      {fileDragOver && (
+        <div className="absolute inset-4 z-40 rounded-2xl border-2 border-dashed border-[#E5A93C] bg-[#0D0F14]/85 flex flex-col items-center justify-center gap-2 pointer-events-none">
+          <Code2 className="w-10 h-10 text-[#E5A93C]" />
+          <div className="text-sm font-semibold text-slate-100">Drop .svg file to import as layer</div>
+        </div>
+      )}
+
+      {/* Zoomed Canvas Wrapper */}
+      <div
+        style={{
+          transform: `translate(${pan.x}px, ${pan.y}px)`,
+          width: `${canvasW * zoom}px`,
+          height: `${canvasH * zoom}px`,
+        }}
+        className="relative shadow-[0_24px_70px_rgba(0,0,0,0.65)] ring-1 ring-white/10 studio-checkerboard"
+      >
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${canvasW} ${canvasH}`}
+          className="w-full h-full overflow-visible block"
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) onSelectLayer(null);
+          }}
+        >
+          <defs>
+            <clipPath id="studio-cut-clip">
+              <path d={cutPath} />
+            </clipPath>
+            <clipPath id="studio-canton-clip">
+              <rect x={0} y={0} width={cantonW} height={cantonH} />
+            </clipPath>
+          </defs>
+
+          <g clipPath="url(#studio-cut-clip)">
+            <rect
+              x={0}
+              y={0}
+              width={canvasW}
+              height={canvasH}
+              fill={doc.backgroundColor}
+              onPointerDown={(e) => {
+                if (!spacePressed) {
+                  e.stopPropagation();
+                  onSelectLayer(null);
+                }
+              }}
+            />
+
+            {doc.layers.map((layer) => (
+              <LayerRenderer
+                key={layer.id}
+                layer={layer}
+                canvasW={canvasW}
+                canvasH={canvasH}
+                idScope="studio"
+                interactive
+                onPointerDown={handleLayerPointerDown}
+              />
+            ))}
+          </g>
+
+          {/* Flag Cut Outline */}
+          <path
+            d={cutPath}
+            fill="none"
+            stroke="rgba(255,255,255,0.16)"
+            strokeWidth={1.5 / zoom}
+            pointerEvents="none"
+          />
+
+          {/* Vexillology Construction Guides */}
+          {guideStyle !== 'none' && (
+            <g pointerEvents="none" stroke="rgba(56,189,248,0.45)" strokeWidth={1.2 / zoom} strokeDasharray={`${6 / zoom} ${4 / zoom}`}>
+              <line x1={canvasW / 2} y1={0} x2={canvasW / 2} y2={canvasH} />
+              <line x1={0} y1={canvasH / 2} x2={canvasW} y2={canvasH / 2} />
+              {(guideStyle === 'thirds' || guideStyle === 'vexillology') && (
+                <>
+                  <line x1={canvasW / 3} y1={0} x2={canvasW / 3} y2={canvasH} />
+                  <line x1={(canvasW * 2) / 3} y1={0} x2={(canvasW * 2) / 3} y2={canvasH} />
+                  <line x1={0} y1={canvasH / 3} x2={canvasW} y2={canvasH / 3} />
+                  <line x1={0} y1={(canvasH * 2) / 3} x2={canvasW} y2={(canvasH * 2) / 3} />
+                </>
+              )}
+              {guideStyle === 'vexillology' && (
+                <>
+                  <line x1={0} y1={0} x2={canvasW} y2={canvasH} stroke="rgba(229,169,60,0.35)" />
+                  <line x1={canvasW} y1={0} x2={0} y2={canvasH} stroke="rgba(229,169,60,0.35)" />
+                  <rect
+                    x={0}
+                    y={0}
+                    width={canvasW * 0.44}
+                    height={canvasH * 0.52}
+                    fill="none"
+                    stroke="rgba(229,169,60,0.4)"
+                  />
+                </>
+              )}
+            </g>
+          )}
+
+          {/* Magnetic Snap Guides */}
+          {snapGuides.x !== null && (
+            <line
+              x1={snapGuides.x}
+              y1={0}
+              x2={snapGuides.x}
+              y2={canvasH}
+              stroke="#38BDF8"
+              strokeWidth={1.6 / zoom}
+              pointerEvents="none"
+            />
+          )}
+          {snapGuides.y !== null && (
+            <line
+              x1={0}
+              y1={snapGuides.y}
+              x2={canvasW}
+              y2={snapGuides.y}
+              stroke="#38BDF8"
+              strokeWidth={1.6 / zoom}
+              pointerEvents="none"
+            />
+          )}
+
+          {/* Selection Overlay Box & Handles */}
+          {selPositioned && selBox && !selPositioned.locked && (
+            <g
+              transform={`translate(${selBox.cx}, ${selBox.cy}) rotate(${selPositioned.rotation}) translate(${-selBox.w / 2}, ${-selBox.h / 2})`}
+            >
+              <rect
+                x={0}
+                y={0}
+                width={selBox.w}
+                height={selBox.h}
+                fill="none"
+                stroke="#38BDF8"
+                strokeWidth={1.8 / zoom}
+                pointerEvents="none"
+              />
+
+              {/* Rotation stem + handle */}
+              <line
+                x1={selBox.w / 2}
+                y1={0}
+                x2={selBox.w / 2}
+                y2={-24 / zoom}
+                stroke="#38BDF8"
+                strokeWidth={1.5 / zoom}
+                pointerEvents="none"
+              />
+              <circle
+                cx={selBox.w / 2}
+                cy={-26 / zoom}
+                r={5.5 / zoom}
+                fill="#E5A93C"
+                stroke="#0D0F14"
+                strokeWidth={1.5 / zoom}
+                className="cursor-grab"
+                onPointerDown={(e) => startRotate(e, selPositioned)}
+              />
+
+              {/* 8 Resize Handles */}
+              {[
+                { key: 'nw', x: 0, y: 0, cursor: 'nwse-resize' },
+                { key: 'n', x: selBox.w / 2, y: 0, cursor: 'ns-resize' },
+                { key: 'ne', x: selBox.w, y: 0, cursor: 'nesw-resize' },
+                { key: 'e', x: selBox.w, y: selBox.h / 2, cursor: 'ew-resize' },
+                { key: 'se', x: selBox.w, y: selBox.h, cursor: 'nwse-resize' },
+                { key: 's', x: selBox.w / 2, y: selBox.h, cursor: 'ns-resize' },
+                { key: 'sw', x: 0, y: selBox.h, cursor: 'nesw-resize' },
+                { key: 'w', x: 0, y: selBox.h / 2, cursor: 'ew-resize' },
+              ].map((h) => {
+                const size = 9 / zoom;
+                return (
+                  <rect
+                    key={h.key}
+                    x={h.x - size / 2}
+                    y={h.y - size / 2}
+                    width={size}
+                    height={size}
+                    rx={1.5 / zoom}
+                    fill="#F8FAFC"
+                    stroke="#38BDF8"
+                    strokeWidth={1.6 / zoom}
+                    style={{ cursor: h.cursor }}
+                    onPointerDown={(e) => startResize(e, selPositioned, h.key)}
+                  />
+                );
+              })}
+            </g>
+          )}
+        </svg>
+      </div>
+
+      {/* Floating Selection Quick-Bar */}
+      {selectedLayer && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-16px)] overflow-x-auto bg-[#151821]/95 backdrop-blur border border-[#2A303E] rounded-lg px-2 py-1 flex items-center gap-1 shadow-xl">
+          <span className="hidden xl:inline text-[11px] font-medium text-slate-300 px-1.5 max-w-[130px] truncate">
+            {selectedLayer.name}
+          </span>
+          <div className="hidden xl:block h-4 w-px bg-[#2A303E]" />
+
+          {isPositionedLayer(selectedLayer) && (
+            <>
+              <button
+                type="button"
+                title="Center Horizontally"
+                onClick={() => onAlignLayer(selectedLayer.id, 'center-x')}
+                className="p-1.5 rounded hover:bg-[#1C202B] text-slate-300 hover:text-white"
+              >
+                <AlignCenterHorizontal className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Center Vertically"
+                onClick={() => onAlignLayer(selectedLayer.id, 'center-y')}
+                className="p-1.5 rounded hover:bg-[#1C202B] text-slate-300 hover:text-white"
+              >
+                <AlignCenterVertical className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Flip Horizontal"
+                onClick={() =>
+                  onUpdateLayer(selectedLayer.id, { flipX: !selectedLayer.flipX })
+                }
+                className="p-1.5 rounded hover:bg-[#1C202B] text-slate-300 hover:text-white"
+              >
+                <FlipHorizontal2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Flip Vertical"
+                onClick={() =>
+                  onUpdateLayer(selectedLayer.id, { flipY: !selectedLayer.flipY })
+                }
+                className="p-1.5 rounded hover:bg-[#1C202B] text-slate-300 hover:text-white"
+              >
+                <FlipVertical2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+
+          {selectedLayer.type === 'svg' && (
+            <button
+              type="button"
+              title="Edit SVG Code"
+              onClick={() => onOpenEditSvg(selectedLayer.id)}
+              className="px-2 py-1 rounded bg-[#1C202B] hover:bg-[#252A38] text-[#38BDF8] text-[11px] font-medium flex items-center gap-1"
+            >
+              <Code2 className="w-3 h-3" />
+              <span>Edit SVG</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            title="Bring Forward"
+            onClick={() => onMoveStep(selectedLayer.id, 1)}
+            className="p-1.5 rounded hover:bg-[#1C202B] text-slate-300 hover:text-white"
+          >
+            <ArrowUp className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Send Backward"
+            onClick={() => onMoveStep(selectedLayer.id, -1)}
+            className="p-1.5 rounded hover:bg-[#1C202B] text-slate-300 hover:text-white"
+          >
+            <ArrowDown className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Duplicate (Ctrl+D)"
+            onClick={() => onDuplicate(selectedLayer.id)}
+            className="p-1.5 rounded hover:bg-[#1C202B] text-slate-300 hover:text-white"
+          >
+            <Copy className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Delete (Del)"
+            onClick={() => onDelete(selectedLayer.id)}
+            className="p-1.5 rounded hover:bg-red-500/20 text-slate-300 hover:text-red-400"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Bottom Zoom Bar */}
+      <div className="absolute bottom-3 left-3 z-20 bg-[#151821]/90 backdrop-blur border border-[#2A303E] rounded-lg px-2 py-1 flex items-center gap-1 text-xs text-slate-300 shadow-lg">
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Number(Math.max(0.2, z - 0.1).toFixed(2)))}
+          className="p-1 rounded hover:bg-[#1C202B]"
+          title="Zoom Out"
+        >
+          <ZoomOut className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+          }}
+          className="px-1.5 font-mono-code text-[11px] hover:text-white"
+          title="Reset to 100%"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Number(Math.min(3, z + 0.1).toFixed(2)))}
+          className="p-1 rounded hover:bg-[#1C202B]"
+          title="Zoom In"
+        >
+          <ZoomIn className="w-3.5 h-3.5" />
+        </button>
+        <div className="h-3.5 w-px bg-[#2A303E] mx-0.5" />
+        <button
+          type="button"
+          onClick={fitZoom}
+          className="p-1 rounded hover:bg-[#1C202B] flex items-center gap-1 text-[11px]"
+          title="Fit Flag to Viewport"
+        >
+          <Maximize2 className="w-3 h-3" />
+          <span>Fit</span>
+        </button>
+      </div>
+
+      {/* Bottom Right Hint */}
+      <div className="absolute bottom-3 right-3 z-10 text-[10px] text-slate-500 bg-[#151821]/70 px-2 py-1 rounded border border-[#2A303E]/60 hidden xl:block">
+        Drop .svg or Ctrl+V SVG · Space+Drag to pan · Alt disables snap
+      </div>
+    </main>
+  );
+}

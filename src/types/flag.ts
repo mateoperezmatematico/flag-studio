@@ -1,0 +1,193 @@
+export type FlagCut =
+  | 'rectangle'
+  | 'swallowtail'
+  | 'swallowtail-tongue'
+  | 'pennant'
+  | 'burgee'
+  | 'guidon'
+  | 'gonfalon';
+
+export type BlendMode =
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten';
+
+export type DivisionKind =
+  | 'solid'
+  | 'horizontal-stripes'
+  | 'vertical-stripes'
+  | 'nordic-cross'
+  | 'symmetric-cross'
+  | 'saltire'
+  | 'diagonal-bend'
+  | 'diagonal-sinister'
+  | 'quarterly'
+  | 'per-saltire'
+  | 'chevron'
+  | 'pall'
+  | 'canton'
+  | 'rays'
+  | 'border';
+
+export type ShieldStyle =
+  | 'heater'
+  | 'french'
+  | 'iberian'
+  | 'swiss'
+  | 'polish'
+  | 'lozenge'
+  | 'oval'
+  | 'kite';
+
+export type ShieldDivision =
+  | 'solid'
+  | 'per-pale'
+  | 'per-fess'
+  | 'quarterly'
+  | 'per-bend'
+  | 'per-saltire'
+  | 'chevron'
+  | 'chief'
+  | 'bordure'
+  | 'paly'
+  | 'barry';
+
+export interface BaseLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  locked: boolean;
+  opacity: number;
+  blendMode: BlendMode;
+  clipToCanton?: boolean;
+}
+
+export interface PositionedTransform {
+  x: number; // 0..1 fraction of canvas width
+  y: number; // 0..1 fraction of canvas height
+  width: number; // fraction of canvas height (ratio-independent emblem sizing)
+  height: number; // fraction of canvas height
+  rotation: number; // degrees
+  flipX: boolean;
+  flipY: boolean;
+}
+
+export interface DivisionLayer extends BaseLayer {
+  type: 'division';
+  kind: DivisionKind;
+  colors: string[];
+  weights?: number[];
+  crossThickness: number;
+  crossOffset: number;
+  fimbriationColor?: string;
+  fimbriationWidth?: number;
+  cantonWidth: number;
+  cantonHeight: number;
+  chevronDepth: number;
+  rayCount: number;
+  rayCenterX: number;
+  rayCenterY: number;
+  borderWidth: number;
+}
+
+export interface ShapeLayer extends BaseLayer, PositionedTransform {
+  type: 'shape';
+  shape: 'rect' | 'circle' | 'ellipse' | 'star' | 'polygon' | 'crescent' | 'ring';
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  points: number;
+  innerRadius: number;
+  cornerRadius: number;
+  crescentOffset: number;
+  crescentScale: number;
+}
+
+export interface ChargeLayer extends BaseLayer, PositionedTransform {
+  type: 'charge';
+  chargeId: string;
+  fill: string;
+  secondaryFill: string;
+  stroke: string;
+  strokeWidth: number;
+}
+
+export interface ShieldLayer extends BaseLayer, PositionedTransform {
+  type: 'shield';
+  shieldStyle: ShieldStyle;
+  division: ShieldDivision;
+  colors: string[];
+  borderColor: string;
+  borderWidth: number;
+  stripeCount: number;
+  innerChargeId?: string;
+  innerChargeColor?: string;
+  innerChargeScale?: number;
+}
+
+export interface SvgSourceMeta {
+  provider: 'wikimedia' | 'paste' | 'file';
+  title?: string;
+  pageUrl?: string;
+  author?: string;
+  license?: string;
+  fallbackUrl?: string;
+}
+
+export interface SvgLayer extends BaseLayer, PositionedTransform {
+  type: 'svg';
+  rawSvg: string;
+  viewBox: string;
+  colorMap: Record<string, string>;
+  tintColor?: string;
+  useTint?: boolean;
+  preserveAspectRatio: boolean;
+  source?: SvgSourceMeta;
+}
+
+export interface TextLayer extends BaseLayer, PositionedTransform {
+  type: 'text';
+  text: string;
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: number;
+  letterSpacing: number;
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  arcRadius: number;
+}
+
+export type FlagLayer =
+  | DivisionLayer
+  | ShapeLayer
+  | ChargeLayer
+  | ShieldLayer
+  | SvgLayer
+  | TextLayer;
+
+export type PositionedLayer = Exclude<FlagLayer, DivisionLayer>;
+
+export interface FlagDocument {
+  id: string;
+  name: string;
+  ratioW: number;
+  ratioH: number;
+  cut: FlagCut;
+  backgroundColor: string;
+  layers: FlagLayer[];
+  updatedAt: number;
+}
+
+export interface FlagPreset {
+  id: string;
+  name: string;
+  category: 'National' | 'Regional' | 'Historical' | 'Heraldic' | 'Naval';
+  description: string;
+  document: Omit<FlagDocument, 'id' | 'updatedAt'>;
+}
+
+export type GuideStyle = 'none' | 'halves' | 'thirds' | 'vexillology';

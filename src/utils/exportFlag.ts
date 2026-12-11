@@ -1,0 +1,221 @@
+import type { FlagDocument, SvgSourceMeta } from '../types/flag';
+import { getChargeById } from '../data/charges';
+import { applySvgColorMap, parseAndSanitizeSvg } from './svgProcessor';
+import {
+  buildDivisionSvg,
+  buildShapeSvg,
+  buildShieldSvgContent,
+  getFlagCutPath,
+  getFlagDimensions,
+  getLayerBox,
+  getPositionedTransformString,
+} from './flagGeometry';
+
+function escapeXml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export function buildLayerInnerSvg(
+  doc: FlagDocument,
+  layerId: string,
+  canvasW: number,
+  canvasH: number
+): string {
+  const layer = doc.layers.find((l) => l.id === layerId);
+  if (!layer) return '';
+
+  if (layer.type === 'division') {
+    return buildDivisionSvg(layer, canvasW, canvasH);
+  }
+
+  const { w, h } = getLayerBox(layer, canvasW, canvasH);
+  const transform = getPositionedTransformString(layer, canvasW, canvasH);
+
+  let content = '';
+  if (layer.type === 'shape') {
+    content = buildShapeSvg(layer, w, h);
+  } else if (layer.type === 'charge') {
+    const def = getChargeById(layer.chargeId);
+    if (def) {
+      const markup = def.markup
+        .replaceAll('{FILL}', layer.fill)
+        .replaceAll('{FILL2}', layer.secondaryFill || '#FFFFFF');
+      const strokeWrap =
+        layer.strokeWidth > 0
+          ? `<g stroke="${layer.stroke}" stroke-width="${layer.strokeWidth}" stroke-linejoin="round">${markup}</g>`
+          : markup;
+      content = `<svg x="0" y="0" width="${w.toFixed(2)}" height="${h.toFixed(2)}" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">${strokeWrap}</svg>`;
+    }
+  } else if (layer.type === 'shield') {
+    const inner = buildShieldSvgContent(layer, `exp_${layer.id}`);
+    content = `<svg x="0" y="0" width="${w.toFixed(2)}" height="${h.toFixed(2)}" viewBox="0 0 100 120" preserveAspectRatio="xMidYMid meet">${inner}</svg>`;
+  } else if (layer.type === 'svg') {
+    const parsed = parseAndSanitizeSvg(layer.rawSvg, `exp_${layer.id}`, layer.viewBox);
+    if (parsed.ok) {
+      const recolored = applySvgColorMap(
+        parsed.innerMarkup,
+        layer.colorMap,
+        layer.tintColor,
+        layer.useTint
+      );
+      const par = layer.preserveAspectRatio ? 'xMidYMid meet' : 'none';
+      content = `<svg x="0" y="0" width="${w.toFixed(2)}" height="${h.toFixed(2)}" viewBox="${escapeXml(parsed.viewBox)}" preserveAspectRatio="${par}">${recolored}</svg>`;
+    }
+  } else if (layer.type === 'text') {
+    const strokeAttr =
+      layer.strokeWidth > 0
+        ? `stroke="${layer.stroke}" stroke-width="${layer.strokeWidth}" paint-order="stroke"`
+        : '';
+    if (Math.abs(layer.arcRadius) > 5) {
+      const r = Math.abs(layer.arcRadius) * 2.5;
+      const sweep = layer.arcRadius > 0 ? 1 : 0;
+      const arcId = `exp_arc_${layer.id}`;
+      const yBase = layer.arcRadius > 0 ? h * 0.85 : h * 0.2;
+      const d = `M 0 ${yBase.toFixed(2)} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 ${sweep} ${w.toFixed(2)} ${yBase.toFixed(2)}`;
+      content = `<defs><path id="${arcId}" d="${d}" /></defs><text font-family="${escapeXml(layer.fontFamily)}, serif" font-size="${layer.fontSize}" font-weight="${layer.fontWeight}" letter-spacing="${layer.letterSpacing}" fill="${layer.fill}" ${strokeAttr}><textPath href="#${arcId}" startOffset="50%" text-anchor="middle">${escapeXml(layer.text)}</textPath></text>`;
+    } else {
+      content = `<text x="${(w / 2).toFixed(2)}" y="${(h / 2).toFixed(2)}" dominant-baseline="central" text-anchor="middle" font-family="${escapeXml(layer.fontFamily)}, serif" font-size="${layer.fontSize}" font-weight="${layer.fontWeight}" letter-spacing="${layer.letterSpacing}" fill="${layer.fill}" ${strokeAttr}>${escapeXml(layer.text)}</text>`;
+    }
+  }
+
+  return `<g transform="${transform}">${content}</g>`;
+}
+
+export function buildStandaloneSvg(
+  doc: FlagDocument,
+  opts?: { width?: number; pretty?: boolean }
+): string {
+  const { width: canvasW, height: canvasH } = getFlagDimensions(doc.ratioW, doc.ratioH);
+  const outWidth = opts?.width ?? canvasW;
+  const outHeight = Math.round((outWidth / canvasW) * canvasH);
+
+  const cutPath = getFlagCutPath(doc.cut, canvasW, canvasH);
+  const cantonDiv = doc.layers.find((l) => l.type === 'division' && l.kind === 'canton');
+  const cantonW =
+    cantonDiv && cantonDiv.type === 'division' ? canvasW * cantonDiv.cantonWidth : canvasW * 0.44;
+  const cantonH =
+    cantonDiv && cantonDiv.type === 'division' ? canvasH * cantonDiv.cantonHeight : canvasH * 0.52;
+
+  const layersMarkup = doc.layers
+    .filter((l) => l.visible)
+    .map((layer) => {
+      const inner = buildLayerInnerSvg(doc, layer.id, canvasW, canvasH);
+      const attrs: string[] = [];
+      if (layer.opacity < 1) attrs.push(`opacity="${layer.opacity.toFixed(2)}"`);
+      if (layer.blendMode !== 'normal') attrs.push(`style="mix-blend-mode:${layer.blendMode}"`);
+      if (layer.clipToCanton) attrs.push(`clip-path="url(#flag-canton-clip)"`);
+      return `<g ${attrs.join(' ')}>${inner}</g>`;
+    })
+    .join('\n  ');
+
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="0 0 ${canvasW} ${canvasH}">`,
+    `  <defs>`,
+    `    <clipPath id="flag-cut-clip"><path d="${cutPath}" /></clipPath>`,
+    `    <clipPath id="flag-canton-clip"><rect x="0" y="0" width="${cantonW.toFixed(2)}" height="${cantonH.toFixed(2)}" /></clipPath>`,
+    `  </defs>`,
+    `  <g clip-path="url(#flag-cut-clip)">`,
+    `    <rect x="0" y="0" width="${canvasW}" height="${canvasH}" fill="${doc.backgroundColor}" />`,
+    `    ${layersMarkup}`,
+    `  </g>`,
+    `</svg>`,
+  ].join('\n');
+
+  return svg;
+}
+
+export async function renderFlagToCanvas(
+  doc: FlagDocument,
+  targetWidth: number,
+  addClothTexture = false
+): Promise<HTMLCanvasElement> {
+  const { width: canvasW, height: canvasH } = getFlagDimensions(doc.ratioW, doc.ratioH);
+  const targetHeight = Math.max(1, Math.round((targetWidth / canvasW) * canvasH));
+  const svgString = buildStandaloneSvg(doc, { width: targetWidth });
+  const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Failed to rasterize SVG flag.'));
+      image.src = url;
+    });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable.');
+    ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+    if (addClothTexture) {
+      ctx.save();
+      ctx.globalAlpha = 0.045;
+      for (let y = 0; y < targetHeight; y += 3) {
+        ctx.fillStyle = y % 6 === 0 ? '#FFFFFF' : '#000000';
+        ctx.fillRect(0, y, targetWidth, 1);
+      }
+      for (let x = 0; x < targetWidth; x += 4) {
+        ctx.fillStyle = x % 8 === 0 ? '#FFFFFF' : '#000000';
+        ctx.fillRect(x, 0, 1, targetHeight);
+      }
+      ctx.restore();
+    }
+
+    return canvas;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export async function exportFlagRaster(
+  doc: FlagDocument,
+  format: 'png' | 'webp',
+  targetWidth: number,
+  addClothTexture = false
+): Promise<void> {
+  const canvas = await renderFlagToCanvas(doc, targetWidth, addClothTexture);
+  const mime = format === 'webp' ? 'image/webp' : 'image/png';
+  const dataUrl = canvas.toDataURL(mime, 0.96);
+  const slug = doc.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'flag';
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = `${slug}.${format}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+export function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8'): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export function getWikimediaAttributions(doc: FlagDocument): SvgSourceMeta[] {
+  const seen = new Set<string>();
+  const list: SvgSourceMeta[] = [];
+  for (const layer of doc.layers) {
+    if (layer.type === 'svg' && layer.source?.provider === 'wikimedia') {
+      const key = layer.source.pageUrl || layer.source.title || layer.id;
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(layer.source);
+      }
+    }
+  }
+  return list;
+}

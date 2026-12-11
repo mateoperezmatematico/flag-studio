@@ -1,0 +1,278 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { FlagLayer, GuideStyle, SvgLayer } from './types/flag';
+import { useFlagStore } from './store/useFlagStore';
+import { isPositionedLayer } from './utils/flagGeometry';
+import { TopBar } from './components/TopBar';
+import { LeftSidebar, type LeftTab } from './components/LeftSidebar';
+import { FlagCanvas } from './components/FlagCanvas';
+import { RightInspector } from './components/RightInspector';
+import { PasteSvgModal } from './components/PasteSvgModal';
+import { WavePreviewModal } from './components/WavePreviewModal';
+import { ExportModal } from './components/ExportModal';
+
+interface ToastState {
+  message: string;
+  kind: 'info' | 'error';
+}
+
+export default function App() {
+  const store = useFlagStore();
+  const [leftTab, setLeftTab] = useState<LeftTab>('presets');
+  const [guideStyle, setGuideStyle] = useState<GuideStyle>('none');
+  const [pasteModalOpen, setPasteModalOpen] = useState(false);
+  const [editingSvgLayerId, setEditingSvgLayerId] = useState<string | null>(null);
+  const [waveOpen, setWaveOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [toast, setToast] = useState<ToastState | null>(null);
+
+  const notify = useCallback((message: string, kind: 'info' | 'error' = 'info') => {
+    setToast({ message, kind });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  const cycleGuides = useCallback(() => {
+    setGuideStyle((prev) => {
+      const order: GuideStyle[] = ['none', 'halves', 'thirds', 'vexillology'];
+      return order[(order.indexOf(prev) + 1) % order.length];
+    });
+  }, []);
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+      if (inInput) return;
+
+      const mod = e.ctrlKey || e.metaKey;
+
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) store.redo();
+        else store.undo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        store.redo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'd' && store.selectedLayerId) {
+        e.preventDefault();
+        store.duplicateLayer(store.selectedLayerId);
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'c' && store.selectedLayerId) {
+        e.preventDefault();
+        store.copyLayer(store.selectedLayerId);
+        notify('Copied layer to studio clipboard.');
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && store.selectedLayerId) {
+        e.preventDefault();
+        store.deleteLayer(store.selectedLayerId);
+        return;
+      }
+      if (e.key.toLowerCase() === 'g' && !mod) {
+        cycleGuides();
+        return;
+      }
+
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) &&
+        store.selectedLayer &&
+        isPositionedLayer(store.selectedLayer) &&
+        !store.selectedLayer.locked
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 0.025 : 0.005;
+        let dx = 0;
+        let dy = 0;
+        if (e.key === 'ArrowLeft') dx = -step;
+        if (e.key === 'ArrowRight') dx = step;
+        if (e.key === 'ArrowUp') dy = -step;
+        if (e.key === 'ArrowDown') dy = step;
+        store.updateLayer(store.selectedLayer.id, {
+          x: Number((store.selectedLayer.x + dx).toFixed(4)),
+          y: Number((store.selectedLayer.y + dy).toFixed(4)),
+        });
+      }
+    };
+
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA'].includes(target.tagName)) return;
+
+      const text = e.clipboardData?.getData('text/plain')?.trim() ?? '';
+      if (text && (text.includes('<svg') || text.includes('<path') || text.includes('<polygon'))) {
+        e.preventDefault();
+        const res = store.addSvgLayer(text, 'Pasted SVG', { provider: 'paste', title: 'Clipboard SVG' });
+        if (res.ok) notify('Pasted SVG from clipboard as a new layer!');
+        else notify(res.error, 'error');
+      } else if (store.hasCopiedLayer) {
+        e.preventDefault();
+        store.pasteInternalLayer();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('paste', onPaste);
+    };
+  }, [store, cycleGuides, notify]);
+
+  const editingSvgLayer: SvgLayer | null =
+    editingSvgLayerId
+      ? ((store.doc.layers.find((l) => l.id === editingSvgLayerId && l.type === 'svg') as SvgLayer) ??
+        null)
+      : null;
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-[#0D0F14] text-[#F1F5F9] overflow-hidden">
+      <TopBar
+        doc={store.doc}
+        canUndo={store.canUndo}
+        canRedo={store.canRedo}
+        guideStyle={guideStyle}
+        onUndo={store.undo}
+        onRedo={store.redo}
+        onUpdateMeta={store.updateDocMeta}
+        onCycleGuides={cycleGuides}
+        onOpenPasteSvg={() => {
+          setEditingSvgLayerId(null);
+          setPasteModalOpen(true);
+        }}
+        onOpenWavePreview={() => setWaveOpen(true)}
+        onOpenExport={() => setExportOpen(true)}
+        onResetBlank={store.resetBlankFlag}
+      />
+
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <LeftSidebar
+          activeTab={leftTab}
+          onChangeTab={setLeftTab}
+          doc={store.doc}
+          selectedLayerId={store.selectedLayerId}
+          savedProjects={store.savedProjects}
+          onSelectLayer={store.selectLayer}
+          onUpdateLayer={store.updateLayer}
+          onDeleteLayer={store.deleteLayer}
+          onDuplicateLayer={store.duplicateLayer}
+          onReorderLayers={store.reorderLayers}
+          onMoveLayerStep={store.moveLayerStep}
+          onAddDivision={() => store.addDivisionLayer()}
+          onSetBaseDivision={store.setBaseDivision}
+          onAddShape={store.addShapeLayer}
+          onAddShield={store.addShieldLayer}
+          onAddCharge={store.addChargeLayer}
+          onAddText={() => store.addTextLayer()}
+          onOpenPasteSvg={() => {
+            setEditingSvgLayerId(null);
+            setPasteModalOpen(true);
+          }}
+          onLoadPreset={(preset) => {
+            store.loadPreset(preset);
+            notify(`Loaded "${preset.name}" preset.`);
+          }}
+          onImportSvg={(rawSvg, name, source) => store.addSvgLayer(rawSvg, name, source)}
+          onSaveProject={store.saveProject}
+          onLoadProject={(doc) => {
+            store.loadDocument(doc);
+            notify(`Loaded "${doc.name}".`);
+          }}
+          onDeleteProject={store.deleteSavedProject}
+          onNotify={notify}
+        />
+
+        <FlagCanvas
+          doc={store.doc}
+          selectedLayer={store.selectedLayer}
+          guideStyle={guideStyle}
+          onSelectLayer={store.selectLayer}
+          onUpdateLayer={store.updateLayer}
+          onCommitSnapshot={store.commitSnapshot}
+          onAlignLayer={store.alignLayer}
+          onMoveStep={store.moveLayerStep}
+          onDuplicate={store.duplicateLayer}
+          onDelete={store.deleteLayer}
+          onOpenEditSvg={(id) => {
+            setEditingSvgLayerId(id);
+            setPasteModalOpen(true);
+          }}
+          onDropSvgFile={(svgText, fileName) => {
+            const res = store.addSvgLayer(svgText, fileName, {
+              provider: 'file',
+              title: fileName,
+            });
+            if (res.ok) notify(`Imported "${fileName}.svg" as a layer!`);
+            else notify(res.error, 'error');
+          }}
+        />
+
+        <RightInspector
+          doc={store.doc}
+          selectedLayer={store.selectedLayer}
+          guideStyle={guideStyle}
+          onUpdateDocMeta={store.updateDocMeta}
+          onUpdateLayer={(id, patch) => store.updateLayer(id, patch as Partial<FlagLayer>)}
+          onAlignLayer={store.alignLayer}
+          onSetGuideStyle={setGuideStyle}
+          onOpenEditSvgModal={(id) => {
+            setEditingSvgLayerId(id);
+            setPasteModalOpen(true);
+          }}
+        />
+      </div>
+
+      {/* Modals */}
+      {pasteModalOpen && (
+        <PasteSvgModal
+          editingLayer={editingSvgLayer}
+          onClose={() => {
+            setPasteModalOpen(false);
+            setEditingSvgLayerId(null);
+          }}
+          onAddSvgLayer={(raw, name, source, vb) => {
+            const res = store.addSvgLayer(raw, name, source, vb);
+            if (res.ok) notify(`Added "${name}" SVG layer.`);
+            return res;
+          }}
+          onImportAsProject={(raw, name, vb) => {
+            const res = store.importSvgAsFlagProject(raw, name, vb);
+            if (res.ok) notify(`Imported "${name}" as flag canvas.`);
+            return res;
+          }}
+          onUpdateExistingLayer={(id, patch) => {
+            store.updateLayer(id, patch);
+            notify('Updated SVG layer markup.');
+          }}
+        />
+      )}
+
+      {waveOpen && <WavePreviewModal doc={store.doc} onClose={() => setWaveOpen(false)} />}
+
+      {exportOpen && <ExportModal doc={store.doc} onClose={() => setExportOpen(false)} />}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className={`fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg shadow-xl text-xs font-medium border transition-all ${
+            toast.kind === 'error'
+              ? 'bg-red-950/95 border-red-500/60 text-red-200'
+              : 'bg-[#1C202B]/95 border-[#E5A93C]/60 text-slate-100'
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
+    </div>
+  );
+}

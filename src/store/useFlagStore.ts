@@ -1,0 +1,716 @@
+import { useCallback, useEffect, useReducer } from 'react';
+import type {
+  ChargeLayer,
+  DivisionKind,
+  DivisionLayer,
+  FlagCut,
+  FlagDocument,
+  FlagLayer,
+  FlagPreset,
+  PositionedLayer,
+  ShapeLayer,
+  ShieldLayer,
+  SvgLayer,
+  SvgSourceMeta,
+  TextLayer,
+} from '../types/flag';
+import { FLAG_PRESETS } from '../data/presets';
+import { DIVISION_OPTIONS } from '../data/palettes';
+import { parseAndSanitizeSvg } from '../utils/svgProcessor';
+
+const CURRENT_STORAGE_KEY = 'vexilla_current_flag_v1';
+const SAVED_STORAGE_KEY = 'vexilla_saved_flags_v1';
+const MAX_HISTORY = 60;
+
+export function makeId(prefix = 'layer'): string {
+  return `${prefix}_${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-3)}`;
+}
+
+function cloneDoc(doc: FlagDocument): FlagDocument {
+  return JSON.parse(JSON.stringify(doc)) as FlagDocument;
+}
+
+function createInitialDoc(): FlagDocument {
+  try {
+    const raw = localStorage.getItem(CURRENT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as FlagDocument;
+      if (parsed && Array.isArray(parsed.layers) && parsed.ratioW && parsed.ratioH) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const preset = FLAG_PRESETS[0];
+  return {
+    ...cloneDoc({ ...preset.document, id: makeId('flag'), updatedAt: Date.now() }),
+  };
+}
+
+function loadSavedProjects(): FlagDocument[] {
+  try {
+    const raw = localStorage.getItem(SAVED_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+interface StoreState {
+  present: FlagDocument;
+  past: FlagDocument[];
+  future: FlagDocument[];
+  selectedLayerId: string | null;
+  clipboardLayer: FlagLayer | null;
+  savedProjects: FlagDocument[];
+}
+
+type Action =
+  | { type: 'SELECT_LAYER'; id: string | null }
+  | { type: 'UPDATE_DOC_META'; patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor'>> }
+  | { type: 'ADD_LAYER'; layer: FlagLayer; select?: boolean }
+  | { type: 'UPDATE_LAYER'; id: string; patch: Partial<FlagLayer>; recordHistory?: boolean }
+  | { type: 'COMMIT_SNAPSHOT'; snapshotBeforeDrag: FlagDocument }
+  | { type: 'DELETE_LAYER'; id: string }
+  | { type: 'DUPLICATE_LAYER'; id: string }
+  | { type: 'REORDER_LAYERS'; fromIndex: number; toIndex: number }
+  | { type: 'MOVE_LAYER_STEP'; id: string; delta: -1 | 1 }
+  | { type: 'LOAD_DOC'; doc: FlagDocument }
+  | { type: 'SET_DIVISION_BASE'; kind: DivisionKind; colors: string[] }
+  | { type: 'COPY_LAYER'; id: string }
+  | { type: 'PASTE_INTERNAL_LAYER' }
+  | { type: 'UNDO' }
+  | { type: 'REDO' }
+  | { type: 'SAVE_PROJECT' }
+  | { type: 'DELETE_SAVED_PROJECT'; id: string };
+
+function pushHistory(state: StoreState, nextPresent: FlagDocument, nextSelected?: string | null): StoreState {
+  const past = [...state.past, cloneDoc(state.present)].slice(-MAX_HISTORY);
+  return {
+    ...state,
+    past,
+    present: { ...nextPresent, updatedAt: Date.now() },
+    future: [],
+    selectedLayerId: nextSelected !== undefined ? nextSelected : state.selectedLayerId,
+  };
+}
+
+function reducer(state: StoreState, action: Action): StoreState {
+  switch (action.type) {
+    case 'SELECT_LAYER':
+      return { ...state, selectedLayerId: action.id };
+
+    case 'UPDATE_DOC_META': {
+      const next = { ...state.present, ...action.patch };
+      return pushHistory(state, next);
+    }
+
+    case 'ADD_LAYER': {
+      const next: FlagDocument = {
+        ...state.present,
+        layers: [...state.present.layers, action.layer],
+      };
+      return pushHistory(state, next, action.select === false ? state.selectedLayerId : action.layer.id);
+    }
+
+    case 'UPDATE_LAYER': {
+      const nextLayers = state.present.layers.map((l) =>
+        l.id === action.id ? ({ ...l, ...action.patch } as FlagLayer) : l
+      );
+      const next = { ...state.present, layers: nextLayers };
+      if (action.recordHistory === false) {
+        return { ...state, present: next };
+      }
+      return pushHistory(state, next);
+    }
+
+    case 'COMMIT_SNAPSHOT': {
+      const past = [...state.past, cloneDoc(action.snapshotBeforeDrag)].slice(-MAX_HISTORY);
+      return {
+        ...state,
+        past,
+        future: [],
+        present: { ...state.present, updatedAt: Date.now() },
+      };
+    }
+
+    case 'DELETE_LAYER': {
+      const idx = state.present.layers.findIndex((l) => l.id === action.id);
+      if (idx === -1) return state;
+      const nextLayers = state.present.layers.filter((l) => l.id !== action.id);
+      const nextSelected =
+        state.selectedLayerId === action.id
+          ? nextLayers[Math.max(0, idx - 1)]?.id ?? null
+          : state.selectedLayerId;
+      return pushHistory(state, { ...state.present, layers: nextLayers }, nextSelected);
+    }
+
+    case 'DUPLICATE_LAYER': {
+      const idx = state.present.layers.findIndex((l) => l.id === action.id);
+      if (idx === -1) return state;
+      const orig = state.present.layers[idx];
+      const copy = JSON.parse(JSON.stringify(orig)) as FlagLayer;
+      copy.id = makeId(copy.type);
+      copy.name = `${orig.name} Copy`;
+      if (copy.type !== 'division') {
+        copy.x = Math.min(0.95, copy.x + 0.03);
+        copy.y = Math.min(0.95, copy.y + 0.03);
+      }
+      const nextLayers = [...state.present.layers];
+      nextLayers.splice(idx + 1, 0, copy);
+      return pushHistory(state, { ...state.present, layers: nextLayers }, copy.id);
+    }
+
+    case 'REORDER_LAYERS': {
+      const { fromIndex, toIndex } = action;
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= state.present.layers.length ||
+        toIndex >= state.present.layers.length
+      ) {
+        return state;
+      }
+      const nextLayers = [...state.present.layers];
+      const [moved] = nextLayers.splice(fromIndex, 1);
+      nextLayers.splice(toIndex, 0, moved);
+      return pushHistory(state, { ...state.present, layers: nextLayers });
+    }
+
+    case 'MOVE_LAYER_STEP': {
+      const idx = state.present.layers.findIndex((l) => l.id === action.id);
+      if (idx === -1) return state;
+      const target = idx + action.delta;
+      if (target < 0 || target >= state.present.layers.length) return state;
+      const nextLayers = [...state.present.layers];
+      const [moved] = nextLayers.splice(idx, 1);
+      nextLayers.splice(target, 0, moved);
+      return pushHistory(state, { ...state.present, layers: nextLayers });
+    }
+
+    case 'LOAD_DOC': {
+      const loaded = cloneDoc(action.doc);
+      return pushHistory(state, loaded, loaded.layers[loaded.layers.length - 1]?.id ?? null);
+    }
+
+    case 'SET_DIVISION_BASE': {
+      const newDiv: DivisionLayer = {
+        id: makeId('div'),
+        name: DIVISION_OPTIONS.find((d) => d.kind === action.kind)?.label ?? 'Field Division',
+        type: 'division',
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        kind: action.kind,
+        colors: action.colors,
+        crossThickness: 0.18,
+        crossOffset: 0.36,
+        cantonWidth: 0.44,
+        cantonHeight: 0.52,
+        chevronDepth: 0.42,
+        rayCount: 16,
+        rayCenterX: 0.4,
+        rayCenterY: 0.5,
+        borderWidth: 0.08,
+      };
+      const firstDivIdx = state.present.layers.findIndex((l) => l.type === 'division');
+      let nextLayers: FlagLayer[];
+      if (firstDivIdx !== -1 && state.present.layers.length <= 2 && state.present.layers[0].type === 'division') {
+        nextLayers = state.present.layers.map((l, i) => (i === firstDivIdx ? { ...newDiv, id: l.id } : l));
+        return pushHistory(state, { ...state.present, layers: nextLayers }, nextLayers[firstDivIdx].id);
+      }
+      nextLayers = [newDiv, ...state.present.layers];
+      return pushHistory(state, { ...state.present, layers: nextLayers }, newDiv.id);
+    }
+
+    case 'COPY_LAYER': {
+      const found = state.present.layers.find((l) => l.id === action.id);
+      if (!found) return state;
+      return { ...state, clipboardLayer: JSON.parse(JSON.stringify(found)) as FlagLayer };
+    }
+
+    case 'PASTE_INTERNAL_LAYER': {
+      if (!state.clipboardLayer) return state;
+      const copy = JSON.parse(JSON.stringify(state.clipboardLayer)) as FlagLayer;
+      copy.id = makeId(copy.type);
+      copy.name = `${copy.name} Copy`;
+      if (copy.type !== 'division') {
+        copy.x = Math.min(0.95, copy.x + 0.04);
+        copy.y = Math.min(0.95, copy.y + 0.04);
+      }
+      return pushHistory(state, { ...state.present, layers: [...state.present.layers, copy] }, copy.id);
+    }
+
+    case 'UNDO': {
+      if (state.past.length === 0) return state;
+      const previous = state.past[state.past.length - 1];
+      const nextPast = state.past.slice(0, -1);
+      const nextFuture = [cloneDoc(state.present), ...state.future].slice(0, MAX_HISTORY);
+      const selExists = previous.layers.some((l) => l.id === state.selectedLayerId);
+      return {
+        ...state,
+        past: nextPast,
+        present: previous,
+        future: nextFuture,
+        selectedLayerId: selExists ? state.selectedLayerId : previous.layers[previous.layers.length - 1]?.id ?? null,
+      };
+    }
+
+    case 'REDO': {
+      if (state.future.length === 0) return state;
+      const next = state.future[0];
+      const nextFuture = state.future.slice(1);
+      const nextPast = [...state.past, cloneDoc(state.present)].slice(-MAX_HISTORY);
+      const selExists = next.layers.some((l) => l.id === state.selectedLayerId);
+      return {
+        ...state,
+        past: nextPast,
+        present: next,
+        future: nextFuture,
+        selectedLayerId: selExists ? state.selectedLayerId : next.layers[next.layers.length - 1]?.id ?? null,
+      };
+    }
+
+    case 'SAVE_PROJECT': {
+      const snapshot = cloneDoc({ ...state.present, updatedAt: Date.now() });
+      const idx = state.savedProjects.findIndex((p) => p.id === snapshot.id);
+      const nextSaved =
+        idx >= 0
+          ? state.savedProjects.map((p, i) => (i === idx ? snapshot : p))
+          : [snapshot, ...state.savedProjects];
+      try {
+        localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(nextSaved));
+      } catch {
+        // ignore quota errors
+      }
+      return { ...state, savedProjects: nextSaved };
+    }
+
+    case 'DELETE_SAVED_PROJECT': {
+      const nextSaved = state.savedProjects.filter((p) => p.id !== action.id);
+      try {
+        localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(nextSaved));
+      } catch {
+        // ignore
+      }
+      return { ...state, savedProjects: nextSaved };
+    }
+
+    default:
+      return state;
+  }
+}
+
+export function useFlagStore() {
+  const [state, dispatch] = useReducer(reducer, undefined, () => {
+    const initial = createInitialDoc();
+    return {
+      present: initial,
+      past: [],
+      future: [],
+      selectedLayerId: initial.layers[initial.layers.length - 1]?.id ?? null,
+      clipboardLayer: null,
+      savedProjects: loadSavedProjects(),
+    };
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CURRENT_STORAGE_KEY, JSON.stringify(state.present));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [state.present]);
+
+  const selectLayer = useCallback((id: string | null) => dispatch({ type: 'SELECT_LAYER', id }), []);
+
+  const updateDocMeta = useCallback(
+    (patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor'>>) =>
+      dispatch({ type: 'UPDATE_DOC_META', patch }),
+    []
+  );
+
+  const updateLayer = useCallback(
+    (id: string, patch: Partial<FlagLayer>, recordHistory = true) =>
+      dispatch({ type: 'UPDATE_LAYER', id, patch, recordHistory }),
+    []
+  );
+
+  const commitSnapshot = useCallback(
+    (snapshotBeforeDrag: FlagDocument) => dispatch({ type: 'COMMIT_SNAPSHOT', snapshotBeforeDrag }),
+    []
+  );
+
+  const deleteLayer = useCallback((id: string) => dispatch({ type: 'DELETE_LAYER', id }), []);
+  const duplicateLayer = useCallback((id: string) => dispatch({ type: 'DUPLICATE_LAYER', id }), []);
+  const reorderLayers = useCallback(
+    (fromIndex: number, toIndex: number) => dispatch({ type: 'REORDER_LAYERS', fromIndex, toIndex }),
+    []
+  );
+  const moveLayerStep = useCallback(
+    (id: string, delta: -1 | 1) => dispatch({ type: 'MOVE_LAYER_STEP', id, delta }),
+    []
+  );
+
+  const addDivisionLayer = useCallback((kind: DivisionKind = 'horizontal-stripes', colors?: string[]) => {
+    const opt = DIVISION_OPTIONS.find((d) => d.kind === kind);
+    const layer: DivisionLayer = {
+      id: makeId('div'),
+      name: opt?.label ?? 'Field Division',
+      type: 'division',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      kind,
+      colors: colors ?? opt?.defaultColors ?? ['#003580', '#FFFFFF', '#C8102E'],
+      crossThickness: 0.18,
+      crossOffset: 0.36,
+      cantonWidth: 0.44,
+      cantonHeight: 0.52,
+      chevronDepth: 0.42,
+      rayCount: 16,
+      rayCenterX: 0.4,
+      rayCenterY: 0.5,
+      borderWidth: 0.08,
+    };
+    dispatch({ type: 'ADD_LAYER', layer });
+  }, []);
+
+  const setBaseDivision = useCallback((kind: DivisionKind, colors: string[]) => {
+    dispatch({ type: 'SET_DIVISION_BASE', kind, colors });
+  }, []);
+
+  const addShapeLayer = useCallback((shape: ShapeLayer['shape'] = 'star') => {
+    const labelMap: Record<ShapeLayer['shape'], string> = {
+      rect: 'Rectangle',
+      circle: 'Disc / Circle',
+      ellipse: 'Ellipse',
+      star: 'Star',
+      polygon: 'Polygon',
+      crescent: 'Crescent',
+      ring: 'Annular Ring',
+    };
+    const layer: ShapeLayer = {
+      id: makeId('shape'),
+      name: labelMap[shape],
+      type: 'shape',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      x: 0.5,
+      y: 0.5,
+      width: 0.36,
+      height: 0.36,
+      rotation: 0,
+      flipX: false,
+      flipY: false,
+      shape,
+      fill: '#FACC15',
+      stroke: '#111827',
+      strokeWidth: 0,
+      points: shape === 'polygon' ? 6 : 5,
+      innerRadius: shape === 'ring' ? 0.65 : 0.4,
+      cornerRadius: 0,
+      crescentOffset: 0.25,
+      crescentScale: 0.82,
+    };
+    dispatch({ type: 'ADD_LAYER', layer });
+  }, []);
+
+  const addChargeLayer = useCallback((chargeId: string, name: string, fill = '#FACC15') => {
+    const layer: ChargeLayer = {
+      id: makeId('charge'),
+      name,
+      type: 'charge',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      x: 0.5,
+      y: 0.5,
+      width: 0.42,
+      height: 0.42,
+      rotation: 0,
+      flipX: false,
+      flipY: false,
+      chargeId,
+      fill,
+      secondaryFill: '#C8102E',
+      stroke: '#111827',
+      strokeWidth: 0,
+    };
+    dispatch({ type: 'ADD_LAYER', layer });
+  }, []);
+
+  const addShieldLayer = useCallback(
+    (opts?: Partial<ShieldLayer>) => {
+      const layer: ShieldLayer = {
+        id: makeId('shield'),
+        name: opts?.name ?? 'Heraldic Shield',
+        type: 'shield',
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        x: 0.5,
+        y: 0.5,
+        width: 0.36,
+        height: 0.44,
+        rotation: 0,
+        flipX: false,
+        flipY: false,
+        shieldStyle: 'heater',
+        division: 'quarterly',
+        colors: ['#C8102E', '#FACC15', '#003087', '#FFFFFF'],
+        borderColor: '#FACC15',
+        borderWidth: 4,
+        stripeCount: 6,
+        ...opts,
+      };
+      dispatch({ type: 'ADD_LAYER', layer });
+    },
+    []
+  );
+
+  const addTextLayer = useCallback((text = 'PRO PATRIA') => {
+    const layer: TextLayer = {
+      id: makeId('text'),
+      name: text,
+      type: 'text',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      x: 0.5,
+      y: 0.82,
+      width: 0.65,
+      height: 0.14,
+      rotation: 0,
+      flipX: false,
+      flipY: false,
+      text,
+      fontFamily: 'Cinzel',
+      fontSize: 42,
+      fontWeight: 700,
+      letterSpacing: 4,
+      fill: '#FACC15',
+      stroke: '#0F172A',
+      strokeWidth: 2,
+      arcRadius: 0,
+    };
+    dispatch({ type: 'ADD_LAYER', layer });
+  }, []);
+
+  const addSvgLayer = useCallback(
+    (rawSvgInput: string, name = 'Custom SVG', source?: SvgSourceMeta, overrideViewBox?: string) => {
+      const id = makeId('svg');
+      const parsed = parseAndSanitizeSvg(rawSvgInput, id, overrideViewBox);
+      if (!parsed.ok) {
+        return { ok: false as const, error: parsed.error };
+      }
+      const colorMap: Record<string, string> = {};
+      for (const c of parsed.detectedColors) {
+        colorMap[c] = c;
+      }
+      const baseH = 0.48;
+      const clampedAr = Math.max(0.25, Math.min(2.6, parsed.aspectRatio || 1));
+      const layer: SvgLayer = {
+        id,
+        name,
+        type: 'svg',
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        x: 0.5,
+        y: 0.5,
+        width: Number((baseH * clampedAr).toFixed(3)),
+        height: baseH,
+        rotation: 0,
+        flipX: false,
+        flipY: false,
+        rawSvg: parsed.sanitizedSvg,
+        viewBox: parsed.viewBox,
+        colorMap,
+        preserveAspectRatio: true,
+        source,
+      };
+      dispatch({ type: 'ADD_LAYER', layer });
+      return { ok: true as const, layer };
+    },
+    []
+  );
+
+  const importSvgAsFlagProject = useCallback(
+    (rawSvgInput: string, name = 'Imported SVG Flag', overrideViewBox?: string) => {
+      const id = makeId('svg');
+      const parsed = parseAndSanitizeSvg(rawSvgInput, id, overrideViewBox);
+      if (!parsed.ok) {
+        return { ok: false as const, error: parsed.error };
+      }
+      const ar = Math.max(0.5, Math.min(2.5, parsed.aspectRatio || 1.5));
+      const ratioW = 2;
+      const ratioH = Number((2 * ar).toFixed(2));
+      const colorMap: Record<string, string> = {};
+      for (const c of parsed.detectedColors) colorMap[c] = c;
+
+      const doc: FlagDocument = {
+        id: makeId('flag'),
+        name,
+        ratioW,
+        ratioH,
+        cut: 'rectangle',
+        backgroundColor: '#FFFFFF',
+        updatedAt: Date.now(),
+        layers: [
+          {
+            id,
+            name: `${name} Vector`,
+            type: 'svg',
+            visible: true,
+            locked: false,
+            opacity: 1,
+            blendMode: 'normal',
+            x: 0.5,
+            y: 0.5,
+            width: ar,
+            height: 1,
+            rotation: 0,
+            flipX: false,
+            flipY: false,
+            rawSvg: parsed.sanitizedSvg,
+            viewBox: parsed.viewBox,
+            colorMap,
+            preserveAspectRatio: false,
+            source: { provider: 'paste', title: name },
+          },
+        ],
+      };
+      dispatch({ type: 'LOAD_DOC', doc });
+      return { ok: true as const };
+    },
+    []
+  );
+
+  const loadPreset = useCallback((preset: FlagPreset) => {
+    const doc: FlagDocument = {
+      ...cloneDoc({ ...preset.document, id: makeId('flag'), updatedAt: Date.now() }),
+    };
+    dispatch({ type: 'LOAD_DOC', doc });
+  }, []);
+
+  const loadDocument = useCallback((doc: FlagDocument) => {
+    dispatch({ type: 'LOAD_DOC', doc });
+  }, []);
+
+  const resetBlankFlag = useCallback(() => {
+    const doc: FlagDocument = {
+      id: makeId('flag'),
+      name: 'Untitled Flag',
+      ratioW: 2,
+      ratioH: 3,
+      cut: 'rectangle' as FlagCut,
+      backgroundColor: '#003580',
+      updatedAt: Date.now(),
+      layers: [
+        {
+          id: makeId('div'),
+          name: 'Base Field',
+          type: 'division',
+          visible: true,
+          locked: false,
+          opacity: 1,
+          blendMode: 'normal',
+          kind: 'solid',
+          colors: ['#003580'],
+          crossThickness: 0.18,
+          crossOffset: 0.36,
+          cantonWidth: 0.44,
+          cantonHeight: 0.52,
+          chevronDepth: 0.42,
+          rayCount: 16,
+          rayCenterX: 0.4,
+          rayCenterY: 0.5,
+          borderWidth: 0.08,
+        },
+      ],
+    };
+    dispatch({ type: 'LOAD_DOC', doc });
+  }, []);
+
+  const alignLayer = useCallback(
+    (id: string, align: 'center-x' | 'center-y' | 'center' | 'hoist' | 'fly' | 'canton') => {
+      const layer = state.present.layers.find((l) => l.id === id);
+      if (!layer || layer.type === 'division') return;
+      const patch: Partial<PositionedLayer> = {};
+      if (align === 'center-x') patch.x = 0.5;
+      if (align === 'center-y') patch.y = 0.5;
+      if (align === 'center') {
+        patch.x = 0.5;
+        patch.y = 0.5;
+      }
+      if (align === 'hoist') patch.x = 0.25;
+      if (align === 'fly') patch.x = 0.75;
+      if (align === 'canton') {
+        patch.x = 0.22;
+        patch.y = 0.26;
+      }
+      dispatch({ type: 'UPDATE_LAYER', id, patch });
+    },
+    [state.present.layers]
+  );
+
+  const undo = useCallback(() => dispatch({ type: 'UNDO' }), []);
+  const redo = useCallback(() => dispatch({ type: 'REDO' }), []);
+  const copyLayer = useCallback((id: string) => dispatch({ type: 'COPY_LAYER', id }), []);
+  const pasteInternalLayer = useCallback(() => dispatch({ type: 'PASTE_INTERNAL_LAYER' }), []);
+  const saveProject = useCallback(() => dispatch({ type: 'SAVE_PROJECT' }), []);
+  const deleteSavedProject = useCallback((id: string) => dispatch({ type: 'DELETE_SAVED_PROJECT', id }), []);
+
+  const selectedLayer = state.present.layers.find((l) => l.id === state.selectedLayerId) ?? null;
+
+  return {
+    doc: state.present,
+    selectedLayerId: state.selectedLayerId,
+    selectedLayer,
+    canUndo: state.past.length > 0,
+    canRedo: state.future.length > 0,
+    hasCopiedLayer: Boolean(state.clipboardLayer),
+    savedProjects: state.savedProjects,
+    selectLayer,
+    updateDocMeta,
+    updateLayer,
+    commitSnapshot,
+    deleteLayer,
+    duplicateLayer,
+    reorderLayers,
+    moveLayerStep,
+    addDivisionLayer,
+    setBaseDivision,
+    addShapeLayer,
+    addChargeLayer,
+    addShieldLayer,
+    addTextLayer,
+    addSvgLayer,
+    importSvgAsFlagProject,
+    loadPreset,
+    loadDocument,
+    resetBlankFlag,
+    alignLayer,
+    undo,
+    redo,
+    copyLayer,
+    pasteInternalLayer,
+    saveProject,
+    deleteSavedProject,
+  };
+}

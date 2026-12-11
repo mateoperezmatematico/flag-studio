@@ -1,6 +1,6 @@
 import type { FlagDocument, SvgSourceMeta } from '../types/flag';
 import { getChargeById } from '../data/charges';
-import { applySvgColorMap, parseAndSanitizeSvg } from './svgProcessor';
+import { applySvgColorMap, parseAndSanitizeSvg, svgToDataUri } from './svgProcessor';
 import {
   buildDivisionSvg,
   buildShapeSvg,
@@ -24,7 +24,8 @@ export function buildLayerInnerSvg(
   doc: FlagDocument,
   layerId: string,
   canvasW: number,
-  canvasH: number
+  canvasH: number,
+  embedLargeAsDataUri = false
 ): string {
   const layer = doc.layers.find((l) => l.id === layerId);
   if (!layer) return '';
@@ -64,7 +65,13 @@ export function buildLayerInnerSvg(
         layer.useTint
       );
       const par = layer.preserveAspectRatio ? 'xMidYMid meet' : 'none';
-      content = `<svg x="0" y="0" width="${w.toFixed(2)}" height="${h.toFixed(2)}" viewBox="${escapeXml(parsed.viewBox)}" preserveAspectRatio="${par}">${recolored}</svg>`;
+      if (embedLargeAsDataUri && parsed.isLarge) {
+        const standaloneLayerSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${escapeXml(parsed.viewBox)}">${recolored}</svg>`;
+        const dataUri = svgToDataUri(standaloneLayerSvg);
+        content = `<image href="${dataUri}" x="0" y="0" width="${w.toFixed(2)}" height="${h.toFixed(2)}" preserveAspectRatio="${par}" />`;
+      } else {
+        content = `<svg x="0" y="0" width="${w.toFixed(2)}" height="${h.toFixed(2)}" viewBox="${escapeXml(parsed.viewBox)}" preserveAspectRatio="${par}">${recolored}</svg>`;
+      }
     }
   } else if (layer.type === 'text') {
     const strokeAttr =
@@ -88,7 +95,7 @@ export function buildLayerInnerSvg(
 
 export function buildStandaloneSvg(
   doc: FlagDocument,
-  opts?: { width?: number; pretty?: boolean }
+  opts?: { width?: number; pretty?: boolean; embedLargeAsDataUri?: boolean }
 ): string {
   const { width: canvasW, height: canvasH } = getFlagDimensions(doc.ratioW, doc.ratioH);
   const outWidth = opts?.width ?? canvasW;
@@ -104,7 +111,7 @@ export function buildStandaloneSvg(
   const layersMarkup = doc.layers
     .filter((l) => l.visible)
     .map((layer) => {
-      const inner = buildLayerInnerSvg(doc, layer.id, canvasW, canvasH);
+      const inner = buildLayerInnerSvg(doc, layer.id, canvasW, canvasH, opts?.embedLargeAsDataUri);
       const attrs: string[] = [];
       if (layer.opacity < 1) attrs.push(`opacity="${layer.opacity.toFixed(2)}"`);
       if (layer.blendMode !== 'normal') attrs.push(`style="mix-blend-mode:${layer.blendMode}"`);
@@ -136,7 +143,7 @@ export async function renderFlagToCanvas(
 ): Promise<HTMLCanvasElement> {
   const { width: canvasW, height: canvasH } = getFlagDimensions(doc.ratioW, doc.ratioH);
   const targetHeight = Math.max(1, Math.round((targetWidth / canvasW) * canvasH));
-  const svgString = buildStandaloneSvg(doc, { width: targetWidth });
+  const svgString = buildStandaloneSvg(doc, { width: targetWidth, embedLargeAsDataUri: true });
   const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(blob);
 

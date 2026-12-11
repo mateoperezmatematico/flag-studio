@@ -261,7 +261,7 @@ export function FlagCanvas({
       startClientY: e.clientY,
       origX: layer.x,
       origY: layer.y,
-      snapshot: JSON.parse(JSON.stringify(doc)) as FlagDocument,
+      snapshot: doc,
     });
   };
 
@@ -295,7 +295,7 @@ export function FlagCanvas({
       origY: layer.y,
       origW: layer.width,
       origH: layer.height,
-      snapshot: JSON.parse(JSON.stringify(doc)) as FlagDocument,
+      snapshot: doc,
     });
   };
 
@@ -313,7 +313,7 @@ export function FlagCanvas({
       cyScreen,
       startAngle,
       origRot: layer.rotation,
-      snapshot: JSON.parse(JSON.stringify(doc)) as FlagDocument,
+      snapshot: doc,
     });
   };
 

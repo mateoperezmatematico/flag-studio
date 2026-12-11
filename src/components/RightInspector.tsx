@@ -1046,33 +1046,45 @@ export function RightInspector({
             </div>
 
             {inlineSvgOpen && (
-              <div className="space-y-1.5">
-                <textarea
-                  value={selectedLayer.rawSvg}
-                  onChange={(e) => {
-                    const nextRaw = e.target.value;
-                    const res = parseAndSanitizeSvg(nextRaw, selectedLayer.id);
-                    if (!res.ok) {
-                      setInlineSvgError(res.error);
-                      onUpdateLayer(selectedLayer.id, { rawSvg: nextRaw });
-                    } else {
-                      setInlineSvgError(null);
-                      const nextMap: Record<string, string> = {};
-                      for (const c of res.detectedColors) {
-                        nextMap[c] = selectedLayer.colorMap[c] || c;
+              selectedLayer.rawSvg.length > 80_000 ? (
+                <div className="p-2.5 rounded bg-[#0D0F14] border border-[#2A303E] text-[11px] text-slate-400 space-y-1">
+                  <div className="font-semibold text-slate-200">
+                    Large SVG ({Math.round(selectedLayer.rawSvg.length / 1024)} KB)
+                  </div>
+                  <div>
+                    Inline editing is disabled for large SVGs. Use the Color Remapper below or click
+                    Open SVG Editor.
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <textarea
+                    value={selectedLayer.rawSvg}
+                    onChange={(e) => {
+                      const nextRaw = e.target.value;
+                      const res = parseAndSanitizeSvg(nextRaw, selectedLayer.id);
+                      if (!res.ok) {
+                        setInlineSvgError(res.error);
+                        onUpdateLayer(selectedLayer.id, { rawSvg: nextRaw });
+                      } else {
+                        setInlineSvgError(null);
+                        const nextMap: Record<string, string> = {};
+                        for (const c of res.detectedColors) {
+                          nextMap[c] = selectedLayer.colorMap[c] || c;
+                        }
+                        onUpdateLayer(selectedLayer.id, {
+                          rawSvg: res.sanitizedSvg,
+                          viewBox: res.viewBox,
+                          colorMap: nextMap,
+                        });
                       }
-                      onUpdateLayer(selectedLayer.id, {
-                        rawSvg: res.sanitizedSvg,
-                        viewBox: res.viewBox,
-                        colorMap: nextMap,
-                      });
-                    }
-                  }}
-                  rows={6}
-                  className="w-full bg-[#0D0F14] border border-[#2A303E] focus:border-[#38BDF8] rounded p-2 text-[10px] font-mono-code text-slate-200 outline-none"
-                />
-                {inlineSvgError && <div className="text-[10px] text-red-400">{inlineSvgError}</div>}
-              </div>
+                    }}
+                    rows={6}
+                    className="w-full bg-[#0D0F14] border border-[#2A303E] focus:border-[#38BDF8] rounded p-2 text-[10px] font-mono-code text-slate-200 outline-none"
+                  />
+                  {inlineSvgError && <div className="text-[10px] text-red-400">{inlineSvgError}</div>}
+                </div>
+              )
             )}
 
             <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">

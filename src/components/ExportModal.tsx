@@ -25,6 +25,10 @@ export function ExportModal({ doc, onClose }: ExportModalProps) {
   const { width: baseW, height: baseH } = getFlagDimensions(doc.ratioW, doc.ratioH);
   const targetHeight = Math.round((targetWidth / baseW) * baseH);
   const svgCode = useMemo(() => buildStandaloneSvg(doc, { width: baseW }), [doc, baseW]);
+  const previewSvgText =
+    svgCode.length > 120_000
+      ? `${svgCode.slice(0, 120_000)}\n\n<!-- Preview truncated (${Math.round(svgCode.length / 1024)} KB total). Copy & Download export the full SVG. -->`
+      : svgCode;
   const attributions = useMemo(() => getWikimediaAttributions(doc), [doc]);
 
   const slug = doc.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'flag';
@@ -168,7 +172,7 @@ export function ExportModal({ doc, onClose }: ExportModalProps) {
             <>
               <textarea
                 readOnly
-                value={svgCode}
+                value={previewSvgText}
                 rows={12}
                 className="w-full bg-[#0D0F14] border border-[#2A303E] rounded-lg p-3 text-[11px] font-mono-code text-slate-200 outline-none resize-none"
               />

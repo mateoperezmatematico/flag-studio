@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Code2, Sparkles, Upload, Wand2, X } from 'lucide-react';
 import type { SvgLayer, SvgSourceMeta } from '../types/flag';
 import { applySvgColorMap, formatSvgCode, parseAndSanitizeSvg } from '../utils/svgProcessor';
@@ -26,6 +26,9 @@ const SAMPLE_EMBLEM = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 
   <circle cx="60" cy="60" r="14" fill="#C8102E"/>
 </svg>`;
 
+const LARGE_EDITOR_THRESHOLD = 200_000;
+const DEBOUNCE_PARSE_THRESHOLD = 25_000;
+
 export function PasteSvgModal({
   editingLayer,
   onClose,
@@ -33,28 +36,56 @@ export function PasteSvgModal({
   onImportAsProject,
   onUpdateExistingLayer,
 }: PasteSvgModalProps) {
-  const [code, setCode] = useState(editingLayer?.rawSvg ?? SAMPLE_EMBLEM);
+  const initialRaw = editingLayer?.rawSvg ?? SAMPLE_EMBLEM;
+  const [code, setCode] = useState(initialRaw);
+  const [debouncedCode, setDebouncedCode] = useState(initialRaw);
+  const [showLargeSource, setShowLargeSource] = useState(initialRaw.length <= LARGE_EDITOR_THRESHOLD);
   const [name, setName] = useState(editingLayer?.name ?? 'Pasted SVG Emblem');
   const [viewBoxOverride, setViewBoxOverride] = useState(editingLayer?.viewBox ?? '');
   const [colorMap, setColorMap] = useState<Record<string, string>>(editingLayer?.colorMap ?? {});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (code.length <= DEBOUNCE_PARSE_THRESHOLD) {
+      setDebouncedCode(code);
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedCode(code), 200);
+    return () => clearTimeout(timer);
+  }, [code]);
+
   const parsed = useMemo(
-    () => parseAndSanitizeSvg(code, 'modal_prev', viewBoxOverride.trim() || undefined),
-    [code, viewBoxOverride]
+    () => parseAndSanitizeSvg(debouncedCode, 'modal_prev', viewBoxOverride.trim() || undefined),
+    [debouncedCode, viewBoxOverride]
   );
 
-  const previewMarkup = useMemo(() => {
+  const previewSvgString = useMemo(() => {
     if (!parsed.ok) return '';
-    return applySvgColorMap(parsed.innerMarkup, colorMap);
+    const inner = applySvgColorMap(parsed.innerMarkup, colorMap);
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${parsed.viewBox}">${inner}</svg>`;
   }, [parsed, colorMap]);
+
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!previewSvgString) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(
+      new Blob([previewSvgString], { type: 'image/svg+xml;charset=utf-8' })
+    );
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [previewSvgString]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
     setCode(text);
+    setDebouncedCode(text);
+    setShowLargeSource(text.length <= LARGE_EDITOR_THRESHOLD);
     setName(file.name.replace(/\.svg$/i, ''));
     setViewBoxOverride('');
     setColorMap({});
@@ -62,20 +93,21 @@ export function PasteSvgModal({
   };
 
   const handleConfirmAdd = () => {
-    if (!parsed.ok) {
-      setErrorMsg(parsed.error);
+    const immediate = parseAndSanitizeSvg(code, 'modal_commit', viewBoxOverride.trim() || undefined);
+    if (!immediate.ok) {
+      setErrorMsg(immediate.error);
       return;
     }
 
     if (editingLayer) {
       const mergedMap: Record<string, string> = {};
-      for (const c of parsed.detectedColors) {
+      for (const c of immediate.detectedColors) {
         mergedMap[c] = colorMap[c] || c;
       }
       onUpdateExistingLayer(editingLayer.id, {
         name: name.trim() || editingLayer.name,
-        rawSvg: parsed.sanitizedSvg,
-        viewBox: parsed.viewBox,
+        rawSvg: immediate.sanitizedSvg,
+        viewBox: immediate.viewBox,
         colorMap: mergedMap,
       });
       onClose();
@@ -96,8 +128,9 @@ export function PasteSvgModal({
   };
 
   const handleReplaceProject = () => {
-    if (!parsed.ok) {
-      setErrorMsg(parsed.error);
+    const immediate = parseAndSanitizeSvg(code, 'modal_proj', viewBoxOverride.trim() || undefined);
+    if (!immediate.ok) {
+      setErrorMsg(immediate.error);
       return;
     }
     const res = onImportAsProject(
@@ -111,6 +144,9 @@ export function PasteSvgModal({
       onClose();
     }
   };
+
+  const isLargeRaw = code.length > LARGE_EDITOR_THRESHOLD;
+  const formatDisabled = code.length > 150_000;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
@@ -145,8 +181,10 @@ export function PasteSvgModal({
               />
               <button
                 type="button"
+                disabled={formatDisabled}
+                title={formatDisabled ? 'Formatting disabled for SVGs > 150 KB' : 'Pretty-format SVG'}
                 onClick={() => setCode(formatSvgCode(code))}
-                className="px-2.5 py-1.5 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-[11px] text-slate-200 flex items-center gap-1"
+                className="px-2.5 py-1.5 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-[11px] text-slate-200 flex items-center gap-1 disabled:opacity-40"
               >
                 <Wand2 className="w-3 h-3 text-[#38BDF8]" />
                 <span>Format</span>
@@ -155,6 +193,8 @@ export function PasteSvgModal({
                 type="button"
                 onClick={() => {
                   setCode(SAMPLE_EMBLEM);
+                  setDebouncedCode(SAMPLE_EMBLEM);
+                  setShowLargeSource(true);
                   setColorMap({});
                 }}
                 className="px-2.5 py-1.5 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-[11px] text-slate-200 flex items-center gap-1"
@@ -179,22 +219,50 @@ export function PasteSvgModal({
               />
             </div>
 
-            <textarea
-              value={code}
-              onChange={(e) => {
-                setCode(e.target.value);
-                setErrorMsg(null);
-              }}
-              placeholder="Paste <svg>...</svg> or bare <path d='...' /> markup here..."
-              spellCheck={false}
-              className="flex-1 w-full bg-[#0D0F14] border border-[#2A303E] focus:border-[#38BDF8] rounded-lg p-3 text-xs font-mono-code text-slate-200 outline-none resize-none leading-relaxed"
-            />
+            {isLargeRaw && !showLargeSource ? (
+              <div className="flex-1 w-full bg-[#0D0F14] border border-[#2A303E] rounded-lg p-5 flex flex-col items-center justify-center text-center gap-3">
+                <div className="text-xs font-semibold text-slate-200">
+                  Large SVG Source ({Math.round(code.length / 1024)} KB)
+                </div>
+                <div className="text-[11px] text-slate-400 max-w-xs leading-relaxed">
+                  Raw XML editing is collapsed by default to keep your browser snappy. You can still
+                  change colors in the inspector or replace the file below.
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowLargeSource(true)}
+                    className="px-3 py-1.5 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-xs text-slate-200"
+                  >
+                    Load Raw Source
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="px-3 py-1.5 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#38BDF8]/40 text-xs text-[#38BDF8]"
+                  >
+                    Replace .svg File
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <textarea
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value);
+                  setErrorMsg(null);
+                }}
+                placeholder="Paste <svg>...</svg> or bare <path d='...' /> markup here..."
+                spellCheck={false}
+                className="flex-1 w-full bg-[#0D0F14] border border-[#2A303E] focus:border-[#38BDF8] rounded-lg p-3 text-xs font-mono-code text-slate-200 outline-none resize-none leading-relaxed"
+              />
+            )}
 
             <div className="flex items-center justify-between text-[11px]">
               {parsed.ok ? (
                 <span className="text-emerald-400 flex items-center gap-1">
                   <Check className="w-3.5 h-3.5" />
-                  Valid sanitized SVG · viewBox &quot;{parsed.viewBox}&quot;
+                  Valid sanitized SVG · viewBox &quot;{parsed.viewBox}&quot; ({parsed.elementCount} nodes)
                 </span>
               ) : (
                 <span className="text-red-400">{errorMsg || parsed.error}</span>
@@ -217,12 +285,12 @@ export function PasteSvgModal({
               </label>
             </div>
 
-            <div className="aspect-[4/3] w-full rounded-lg studio-checkerboard border border-[#2A303E] flex items-center justify-center p-6">
-              {parsed.ok ? (
-                <svg
-                  viewBox={parsed.viewBox}
-                  className="max-w-full max-h-full drop-shadow-xl"
-                  dangerouslySetInnerHTML={{ __html: previewMarkup }}
+            <div className="aspect-[4/3] w-full rounded-lg studio-checkerboard border border-[#2A303E] flex items-center justify-center p-6 overflow-hidden">
+              {parsed.ok && previewUrl ? (
+                <img
+                  src={previewUrl}
+                  alt={name || 'Sanitized SVG Preview'}
+                  className="max-w-full max-h-full object-contain drop-shadow-xl"
                 />
               ) : (
                 <div className="text-xs text-slate-500 text-center max-w-xs">

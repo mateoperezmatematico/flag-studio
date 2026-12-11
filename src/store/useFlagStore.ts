@@ -20,14 +20,39 @@ import { parseAndSanitizeSvg } from '../utils/svgProcessor';
 
 const CURRENT_STORAGE_KEY = 'vexilla_current_flag_v1';
 const SAVED_STORAGE_KEY = 'vexilla_saved_flags_v1';
-const MAX_HISTORY = 60;
+const MAX_HISTORY = 40;
+const MAX_LOCALSTORAGE_CHARS = 3_500_000;
 
 export function makeId(prefix = 'layer'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-3)}`;
 }
 
+function cloneLayer(layer: FlagLayer): FlagLayer {
+  if (layer.type === 'division') {
+    return {
+      ...layer,
+      colors: [...layer.colors],
+      weights: layer.weights ? [...layer.weights] : undefined,
+    };
+  }
+  if (layer.type === 'shield') {
+    return { ...layer, colors: [...layer.colors] };
+  }
+  if (layer.type === 'svg') {
+    return {
+      ...layer,
+      colorMap: { ...layer.colorMap },
+      source: layer.source ? { ...layer.source } : undefined,
+    };
+  }
+  return { ...layer };
+}
+
 function cloneDoc(doc: FlagDocument): FlagDocument {
-  return JSON.parse(JSON.stringify(doc)) as FlagDocument;
+  return {
+    ...doc,
+    layers: doc.layers.map(cloneLayer),
+  };
 }
 
 function createInitialDoc(): FlagDocument {
@@ -90,7 +115,7 @@ type Action =
   | { type: 'DELETE_SAVED_PROJECT'; id: string };
 
 function pushHistory(state: StoreState, nextPresent: FlagDocument, nextSelected?: string | null): StoreState {
-  const past = [...state.past, cloneDoc(state.present)].slice(-MAX_HISTORY);
+  const past = [...state.past, state.present].slice(-MAX_HISTORY);
   return {
     ...state,
     past,
@@ -130,7 +155,7 @@ function reducer(state: StoreState, action: Action): StoreState {
     }
 
     case 'COMMIT_SNAPSHOT': {
-      const past = [...state.past, cloneDoc(action.snapshotBeforeDrag)].slice(-MAX_HISTORY);
+      const past = [...state.past, action.snapshotBeforeDrag].slice(-MAX_HISTORY);
       return {
         ...state,
         past,
@@ -154,7 +179,7 @@ function reducer(state: StoreState, action: Action): StoreState {
       const idx = state.present.layers.findIndex((l) => l.id === action.id);
       if (idx === -1) return state;
       const orig = state.present.layers[idx];
-      const copy = JSON.parse(JSON.stringify(orig)) as FlagLayer;
+      const copy = cloneLayer(orig);
       copy.id = makeId(copy.type);
       copy.name = `${orig.name} Copy`;
       if (copy.type !== 'division') {
@@ -233,12 +258,12 @@ function reducer(state: StoreState, action: Action): StoreState {
     case 'COPY_LAYER': {
       const found = state.present.layers.find((l) => l.id === action.id);
       if (!found) return state;
-      return { ...state, clipboardLayer: JSON.parse(JSON.stringify(found)) as FlagLayer };
+      return { ...state, clipboardLayer: cloneLayer(found) };
     }
 
     case 'PASTE_INTERNAL_LAYER': {
       if (!state.clipboardLayer) return state;
-      const copy = JSON.parse(JSON.stringify(state.clipboardLayer)) as FlagLayer;
+      const copy = cloneLayer(state.clipboardLayer);
       copy.id = makeId(copy.type);
       copy.name = `${copy.name} Copy`;
       if (copy.type !== 'division') {
@@ -252,7 +277,7 @@ function reducer(state: StoreState, action: Action): StoreState {
       if (state.past.length === 0) return state;
       const previous = state.past[state.past.length - 1];
       const nextPast = state.past.slice(0, -1);
-      const nextFuture = [cloneDoc(state.present), ...state.future].slice(0, MAX_HISTORY);
+      const nextFuture = [state.present, ...state.future].slice(0, MAX_HISTORY);
       const selExists = previous.layers.some((l) => l.id === state.selectedLayerId);
       return {
         ...state,
@@ -267,7 +292,7 @@ function reducer(state: StoreState, action: Action): StoreState {
       if (state.future.length === 0) return state;
       const next = state.future[0];
       const nextFuture = state.future.slice(1);
-      const nextPast = [...state.past, cloneDoc(state.present)].slice(-MAX_HISTORY);
+      const nextPast = [...state.past, state.present].slice(-MAX_HISTORY);
       const selExists = next.layers.some((l) => l.id === state.selectedLayerId);
       return {
         ...state,
@@ -322,11 +347,22 @@ export function useFlagStore() {
   });
 
   useEffect(() => {
-    try {
-      localStorage.setItem(CURRENT_STORAGE_KEY, JSON.stringify(state.present));
-    } catch {
-      // ignore storage quota errors
-    }
+    const timer = setTimeout(() => {
+      try {
+        const approxChars = state.present.layers.reduce(
+          (sum, l) => sum + (l.type === 'svg' ? l.rawSvg.length : 120),
+          200
+        );
+        if (approxChars > MAX_LOCALSTORAGE_CHARS) return;
+        const serialized = JSON.stringify(state.present);
+        if (serialized.length <= MAX_LOCALSTORAGE_CHARS) {
+          localStorage.setItem(CURRENT_STORAGE_KEY, serialized);
+        }
+      } catch {
+        // ignore storage quota errors
+      }
+    }, 600);
+    return () => clearTimeout(timer);
   }, [state.present]);
 
   const selectLayer = useCallback((id: string | null) => dispatch({ type: 'SELECT_LAYER', id }), []);

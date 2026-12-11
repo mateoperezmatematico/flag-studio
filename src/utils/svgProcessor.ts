@@ -5,12 +5,22 @@ export interface ParsedSvgResult {
   viewBox: string;
   detectedColors: string[];
   aspectRatio: number;
+  elementCount: number;
+  isLarge: boolean;
 }
 
 export interface ParsedSvgError {
   ok: false;
   error: string;
 }
+
+const MAX_SVG_CHARS = 8_000_000;
+const LARGE_SVG_CHAR_THRESHOLD = 60_000;
+const LARGE_SVG_NODE_THRESHOLD = 350;
+const MAX_DETECTED_COLORS = 40;
+const PARSE_CACHE_LIMIT = 40;
+
+const parseCache = new Map<string, ParsedSvgResult | ParsedSvgError>();
 
 const NAMED_COLORS: Record<string, string> = {
   black: '#000000',
@@ -77,42 +87,68 @@ function parseNumericDim(val: string | null): number | null {
   return m ? Number(m[1]) : null;
 }
 
-function namespaceIds(svgEl: Element, prefix: string): void {
+const URL_HASH_REF_RE = /url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)/g;
+
+/**
+ * Single-pass O(N) ID namespacing using a constant-time Map lookup instead of
+ * O(N * M) dynamic RegExp compilation per ID.
+ */
+function namespaceIds(allEls: Element[], prefix: string): void {
   const idMap = new Map<string, string>();
-  const allEls = [svgEl, ...Array.from(svgEl.querySelectorAll('*'))];
 
   for (const el of allEls) {
     const id = el.getAttribute('id');
-    if (id && id.trim()) {
-      const nextId = `${prefix}_${id.trim()}`;
-      idMap.set(id.trim(), nextId);
-      el.setAttribute('id', nextId);
+    if (id) {
+      const trimmed = id.trim();
+      if (trimmed) {
+        const nextId = `${prefix}_${trimmed}`;
+        idMap.set(trimmed, nextId);
+        el.setAttribute('id', nextId);
+      }
     }
   }
 
   if (idMap.size === 0) return;
 
-  const replaceUrlRefs = (str: string): string => {
-    let out = str;
-    for (const [oldId, newId] of idMap.entries()) {
-      const escaped = oldId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      out = out.replace(new RegExp(`url\\(\\s*#${escaped}\\s*\\)`, 'g'), `url(#${newId})`);
-      out = out.replace(new RegExp(`^#${escaped}$`, 'g'), `#${newId}`);
+  const replaceRefs = (str: string): string => {
+    if (str[0] === '#') {
+      const mapped = idMap.get(str.slice(1));
+      if (mapped) return `#${mapped}`;
     }
-    return out;
+    if (!str.includes('url(')) return str;
+    return str.replace(URL_HASH_REF_RE, (full, quote, refId) => {
+      const mapped = idMap.get(refId);
+      return mapped ? `url(${quote}#${mapped}${quote})` : full;
+    });
   };
 
   for (const el of allEls) {
-    for (const attr of Array.from(el.attributes)) {
-      if (attr.value.includes('#')) {
-        const updated = replaceUrlRefs(attr.value);
-        if (updated !== attr.value) {
-          el.setAttribute(attr.name, updated);
+    const attrs = el.attributes;
+    for (let i = 0; i < attrs.length; i++) {
+      const attr = attrs[i];
+      const val = attr.value;
+      if (!val || !val.includes('#')) continue;
+      if (attr.name === 'href' || attr.name === 'xlink:href') {
+        const trimmed = val.trim();
+        if (trimmed.startsWith('#')) {
+          const mapped = idMap.get(trimmed.slice(1));
+          if (mapped) el.setAttribute(attr.name, `#${mapped}`);
+          continue;
         }
       }
+      const updated = replaceRefs(val);
+      if (updated !== val) {
+        el.setAttribute(attr.name, updated);
+      }
     }
-    if (el.tagName.toLowerCase() === 'style' && el.textContent) {
-      el.textContent = replaceUrlRefs(el.textContent);
+    if (el.tagName.toLowerCase() === 'style' && el.textContent && el.textContent.includes('#')) {
+      const updatedCss = el.textContent.replace(URL_HASH_REF_RE, (full, quote, refId) => {
+        const mapped = idMap.get(refId);
+        return mapped ? `url(${quote}#${mapped}${quote})` : full;
+      });
+      if (updatedCss !== el.textContent) {
+        el.textContent = updatedCss;
+      }
     }
   }
 }
@@ -123,14 +159,28 @@ export function extractColorsFromSvgString(markup: string): string[] {
   let match: RegExpExecArray | null;
   while ((match = attrRegex.exec(markup)) !== null) {
     const hex = normalizeHexColor(match[1]);
-    if (hex) found.add(hex);
+    if (hex) {
+      found.add(hex);
+      if (found.size >= MAX_DETECTED_COLORS) return Array.from(found);
+    }
   }
   const hexRegex = /#[0-9a-fA-F]{3,8}\b/g;
   while ((match = hexRegex.exec(markup)) !== null) {
     const hex = normalizeHexColor(match[0]);
-    if (hex) found.add(hex);
+    if (hex) {
+      found.add(hex);
+      if (found.size >= MAX_DETECTED_COLORS) return Array.from(found);
+    }
   }
   return Array.from(found);
+}
+
+function setParseCache(key: string, value: ParsedSvgResult | ParsedSvgError): void {
+  if (parseCache.size >= PARSE_CACHE_LIMIT) {
+    const oldestKey = parseCache.keys().next().value;
+    if (oldestKey !== undefined) parseCache.delete(oldestKey);
+  }
+  parseCache.set(key, value);
 }
 
 export function parseAndSanitizeSvg(
@@ -138,6 +188,21 @@ export function parseAndSanitizeSvg(
   idPrefix = 'svg',
   overrideViewBox?: string
 ): ParsedSvgResult | ParsedSvgError {
+  if (input.length > MAX_SVG_CHARS) {
+    return {
+      ok: false,
+      error: `SVG exceeds maximum supported size (${(MAX_SVG_CHARS / 1_000_000).toFixed(0)} MB).`,
+    };
+  }
+
+  const cacheKey = `${idPrefix}\0${overrideViewBox || ''}\0${input}`;
+  const cached = parseCache.get(cacheKey);
+  if (cached) {
+    parseCache.delete(cacheKey);
+    parseCache.set(cacheKey, cached);
+    return cached;
+  }
+
   const wrapped = wrapBareSvgSnippet(input);
   if (!wrapped) {
     return { ok: false, error: 'Paste SVG markup or upload an .svg file.' };
@@ -147,25 +212,34 @@ export function parseAndSanitizeSvg(
   const doc = parser.parseFromString(wrapped, 'image/svg+xml');
   const parserError = doc.querySelector('parsererror');
   if (parserError) {
-    return {
+    const errRes: ParsedSvgError = {
       ok: false,
       error: 'Invalid XML/SVG syntax. Check for unclosed tags or malformed attributes.',
     };
+    setParseCache(cacheKey, errRes);
+    return errRes;
   }
 
   const root = doc.documentElement;
   if (!root || root.tagName.toLowerCase() !== 'svg') {
-    return { ok: false, error: 'Root element must be an <svg> element or valid SVG path markup.' };
+    const errRes: ParsedSvgError = {
+      ok: false,
+      error: 'Root element must be an <svg> element or valid SVG path markup.',
+    };
+    setParseCache(cacheKey, errRes);
+    return errRes;
   }
 
-  // Strip unsafe tags
-  const unsafeSelectors = 'script, iframe, object, embed, foreignObject';
-  for (const bad of Array.from(root.querySelectorAll(unsafeSelectors))) {
+  // Strip unsafe tags and bulky RDF/Inkscape metadata blocks
+  const stripSelectors = 'script, iframe, object, embed, foreignObject, metadata';
+  for (const bad of Array.from(root.querySelectorAll(stripSelectors))) {
     bad.remove();
   }
 
+  const allEls = [root, ...Array.from(root.querySelectorAll('*'))];
+
   // Strip event handlers & javascript: URLs
-  for (const el of [root, ...Array.from(root.querySelectorAll('*'))]) {
+  for (const el of allEls) {
     for (const attr of Array.from(el.attributes)) {
       const nameLower = attr.name.toLowerCase();
       const valLower = attr.value.trim().toLowerCase();
@@ -206,7 +280,7 @@ export function parseAndSanitizeSvg(
   root.removeAttribute('width');
   root.removeAttribute('height');
 
-  namespaceIds(root, idPrefix);
+  namespaceIds(allEls, idPrefix);
 
   const serializer = new XMLSerializer();
   const sanitizedSvg = serializer.serializeToString(root);
@@ -215,15 +289,22 @@ export function parseAndSanitizeSvg(
     .join('');
 
   const detectedColors = extractColorsFromSvgString(innerMarkup);
+  const elementCount = allEls.length;
+  const isLarge =
+    sanitizedSvg.length > LARGE_SVG_CHAR_THRESHOLD || elementCount > LARGE_SVG_NODE_THRESHOLD;
 
-  return {
+  const okRes: ParsedSvgResult = {
     ok: true,
     sanitizedSvg,
     innerMarkup,
     viewBox,
     detectedColors,
     aspectRatio,
+    elementCount,
+    isLarge,
   };
+  setParseCache(cacheKey, okRes);
+  return okRes;
 }
 
 export function applySvgColorMap(
@@ -233,7 +314,6 @@ export function applySvgColorMap(
   useTint?: boolean
 ): string {
   if (useTint && tintColor) {
-    // Replace all explicit non-none colors with tintColor while preserving none/transparent
     let tinted = markup.replace(
       /(fill|stroke|stop-color)\s*=\s*(["'])([^"']+)\2/gi,
       (full, prop, quote, val) => {
@@ -288,7 +368,18 @@ export function applySvgColorMap(
   return out;
 }
 
+export function svgToDataUri(svgString: string): string {
+  const bytes = new TextEncoder().encode(svgString);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return `data:image/svg+xml;base64,${btoa(binary)}`;
+}
+
 export function formatSvgCode(raw: string): string {
+  if (raw.length > 150_000) return raw;
   try {
     const parser = new DOMParser();
     const doc = parser.parseFromString(raw.trim(), 'image/svg+xml');

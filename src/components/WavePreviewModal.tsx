@@ -23,7 +23,7 @@ export function WavePreviewModal({ doc, onClose }: WavePreviewModalProps) {
     let disposed = false;
 
     const { width: flagW, height: flagH } = getFlagDimensions(doc.ratioW, doc.ratioH);
-    const svgString = buildStandaloneSvg(doc, { width: 640 });
+    const svgString = buildStandaloneSvg(doc, { width: 640, embedLargeAsDataUri: true });
     const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
 

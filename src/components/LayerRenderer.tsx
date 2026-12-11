@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import type { FlagLayer } from '../types/flag';
 import { getChargeById } from '../data/charges';
 import { applySvgColorMap, parseAndSanitizeSvg } from '../utils/svgProcessor';
@@ -19,7 +19,7 @@ interface LayerRendererProps {
   onPointerDown?: (e: React.PointerEvent<SVGGElement>, layer: FlagLayer) => void;
 }
 
-export function LayerRenderer({
+function LayerRendererInner({
   layer,
   canvasW,
   canvasH,
@@ -31,6 +31,57 @@ export function LayerRenderer({
     if (layer.type !== 'division') return '';
     return buildDivisionSvg(layer, canvasW, canvasH);
   }, [layer, canvasW, canvasH]);
+
+  // Memoize expensive SVG parsing & color mapping strictly on SVG content/color props
+  // so dragging, resizing, or rotating never re-parses the SVG DOM.
+  const svgLayerRaw = layer.type === 'svg' ? layer.rawSvg : '';
+  const svgLayerViewBox = layer.type === 'svg' ? layer.viewBox : '';
+  const svgLayerColorMap = layer.type === 'svg' ? layer.colorMap : undefined;
+  const svgLayerTint = layer.type === 'svg' ? layer.tintColor : undefined;
+  const svgLayerUseTint = layer.type === 'svg' ? layer.useTint : undefined;
+  const svgLayerId = layer.id;
+
+  const parsedSvgData = useMemo(() => {
+    if (!svgLayerRaw) return null;
+    const parsed = parseAndSanitizeSvg(svgLayerRaw, `${idScope}_${svgLayerId}`, svgLayerViewBox);
+    if (!parsed.ok) return null;
+    const recolored = applySvgColorMap(
+      parsed.innerMarkup,
+      svgLayerColorMap || {},
+      svgLayerTint,
+      svgLayerUseTint
+    );
+    return {
+      viewBox: parsed.viewBox,
+      isLarge: parsed.isLarge,
+      recolored,
+    };
+  }, [
+    svgLayerRaw,
+    svgLayerId,
+    svgLayerViewBox,
+    svgLayerColorMap,
+    svgLayerTint,
+    svgLayerUseTint,
+    idScope,
+  ]);
+
+  // For large/complex SVGs, rasterize via an isolated Blob URL <image> node
+  // instead of injecting thousands of <path> nodes into the interactive React DOM.
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!parsedSvgData || !parsedSvgData.isLarge) {
+      setBlobUrl(null);
+      return;
+    }
+    const standalone = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${parsedSvgData.viewBox}">${parsedSvgData.recolored}</svg>`;
+    const url = URL.createObjectURL(new Blob([standalone], { type: 'image/svg+xml;charset=utf-8' }));
+    setBlobUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [parsedSvgData]);
 
   const positionedContent = useMemo(() => {
     if (layer.type === 'division') return null;
@@ -77,26 +128,28 @@ export function LayerRenderer({
     }
 
     if (layer.type === 'svg') {
-      const parsed = parseAndSanitizeSvg(layer.rawSvg, `${idScope}_${layer.id}`, layer.viewBox);
-      if (!parsed.ok) return null;
-      const recolored = applySvgColorMap(
-        parsed.innerMarkup,
-        layer.colorMap,
-        layer.tintColor,
-        layer.useTint
-      );
+      if (!parsedSvgData) return null;
+      const par = layer.preserveAspectRatio ? 'xMidYMid meet' : 'none';
+      if (parsedSvgData.isLarge) {
+        return {
+          kind: 'blob-image' as const,
+          w,
+          h,
+          preserveAspectRatio: par,
+        };
+      }
       return {
         kind: 'nested-svg' as const,
         w,
         h,
-        viewBox: parsed.viewBox,
-        preserveAspectRatio: layer.preserveAspectRatio ? 'xMidYMid meet' : 'none',
-        markup: recolored,
+        viewBox: parsedSvgData.viewBox,
+        preserveAspectRatio: par,
+        markup: parsedSvgData.recolored,
       };
     }
 
     return { kind: 'text' as const, w, h };
-  }, [layer, canvasW, canvasH, idScope]);
+  }, [layer, canvasW, canvasH, idScope, parsedSvgData]);
 
   if (!layer.visible) return null;
 
@@ -133,6 +186,17 @@ export function LayerRenderer({
 
         {positionedContent?.kind === 'raw' && (
           <g dangerouslySetInnerHTML={{ __html: positionedContent.markup }} />
+        )}
+
+        {positionedContent?.kind === 'blob-image' && blobUrl && (
+          <image
+            href={blobUrl}
+            x={0}
+            y={0}
+            width={positionedContent.w}
+            height={positionedContent.h}
+            preserveAspectRatio={positionedContent.preserveAspectRatio}
+          />
         )}
 
         {positionedContent?.kind === 'nested-svg' && (
@@ -203,3 +267,5 @@ export function LayerRenderer({
     </g>
   );
 }
+
+export const LayerRenderer = memo(LayerRendererInner);

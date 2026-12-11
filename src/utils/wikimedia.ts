@@ -233,6 +233,10 @@ export async function fetchWikimediaCurated(categoryId: string): Promise<Wikimed
   return items;
 }
 
+function upgradeThumbWidth(thumbUrl: string, width = 1024): string {
+  return thumbUrl.replace(/\/\d+px-([^/]+)$/, `/${width}px-$1`);
+}
+
 export async function fetchWikimediaSvgSource(item: WikimediaItem): Promise<{
   rawSvg: string;
   isEmbeddedFallback: boolean;
@@ -245,11 +249,12 @@ export async function fetchWikimediaSvgSource(item: WikimediaItem): Promise<{
     const res = await fetch(item.svgUrl);
     if (!res.ok) throw new Error(`Failed to fetch SVG (${res.status})`);
     const text = await res.text();
-    // Guard against ultra-huge >1.5MB detailed vector coats of arms slowing down DOM
-    if (text.length > 1_500_000) {
+    // Guard against ultra-huge >4.5MB detailed vector coats of arms exhausting storage/memory
+    if (text.length > 4_500_000) {
       const w = item.width || 200;
       const h = item.height || 200;
-      const fallback = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><image href="${item.thumbUrl}" width="${w}" height="${h}" /></svg>`;
+      const hiResThumb = upgradeThumbWidth(item.thumbUrl, 1024);
+      const fallback = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><image href="${hiResThumb}" width="${w}" height="${h}" /></svg>`;
       return { rawSvg: fallback, isEmbeddedFallback: true };
     }
     svgCache.set(item.svgUrl, text);
@@ -257,7 +262,8 @@ export async function fetchWikimediaSvgSource(item: WikimediaItem): Promise<{
   } catch {
     const w = item.width || 200;
     const h = item.height || 200;
-    const fallback = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><image href="${item.thumbUrl}" width="${w}" height="${h}" /></svg>`;
+    const hiResThumb = upgradeThumbWidth(item.thumbUrl, 1024);
+    const fallback = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><image href="${hiResThumb}" width="${w}" height="${h}" /></svg>`;
     return { rawSvg: fallback, isEmbeddedFallback: true };
   }
 }

@@ -5,6 +5,7 @@ import {
   buildDivisionSvg,
   buildShapeSvg,
   buildShieldSvgContent,
+  getCircleIconBounds,
   getFlagCutPath,
   getFlagDimensions,
   getLayerBox,
@@ -95,11 +96,16 @@ export function buildLayerInnerSvg(
 
 export function buildStandaloneSvg(
   doc: FlagDocument,
-  opts?: { width?: number; pretty?: boolean; embedLargeAsDataUri?: boolean }
+  opts?: { width?: number; pretty?: boolean; embedLargeAsDataUri?: boolean; tightCircleCrop?: boolean }
 ): string {
   const { width: canvasW, height: canvasH } = getFlagDimensions(doc.ratioW, doc.ratioH);
-  const outWidth = opts?.width ?? canvasW;
-  const outHeight = Math.round((outWidth / canvasW) * canvasH);
+  const useTightCircle = doc.cut === 'circle' && Boolean(opts?.tightCircleCrop);
+  const circleBounds = useTightCircle ? getCircleIconBounds(canvasW, canvasH) : null;
+  const outWidth = opts?.width ?? (circleBounds ? Math.round(circleBounds.size) : canvasW);
+  const outHeight = circleBounds ? outWidth : Math.round((outWidth / canvasW) * canvasH);
+  const viewBoxStr = circleBounds
+    ? `${circleBounds.minX.toFixed(2)} ${circleBounds.minY.toFixed(2)} ${circleBounds.size.toFixed(2)} ${circleBounds.size.toFixed(2)}`
+    : `0 0 ${canvasW} ${canvasH}`;
 
   const cutPath = getFlagCutPath(doc.cut, canvasW, canvasH);
   const cantonDiv = doc.layers.find((l) => l.type === 'division' && l.kind === 'canton');
@@ -121,7 +127,7 @@ export function buildStandaloneSvg(
     .join('\n  ');
 
   const svg = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="0 0 ${canvasW} ${canvasH}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="${viewBoxStr}">`,
     `  <defs>`,
     `    <clipPath id="flag-cut-clip"><path d="${cutPath}" /></clipPath>`,
     `    <clipPath id="flag-canton-clip"><rect x="0" y="0" width="${cantonW.toFixed(2)}" height="${cantonH.toFixed(2)}" /></clipPath>`,
@@ -139,11 +145,19 @@ export function buildStandaloneSvg(
 export async function renderFlagToCanvas(
   doc: FlagDocument,
   targetWidth: number,
-  addClothTexture = false
+  addClothTexture = false,
+  tightCircleCrop = false
 ): Promise<HTMLCanvasElement> {
   const { width: canvasW, height: canvasH } = getFlagDimensions(doc.ratioW, doc.ratioH);
-  const targetHeight = Math.max(1, Math.round((targetWidth / canvasW) * canvasH));
-  const svgString = buildStandaloneSvg(doc, { width: targetWidth, embedLargeAsDataUri: true });
+  const useTightCircle = doc.cut === 'circle' && tightCircleCrop;
+  const targetHeight = useTightCircle
+    ? targetWidth
+    : Math.max(1, Math.round((targetWidth / canvasW) * canvasH));
+  const svgString = buildStandaloneSvg(doc, {
+    width: targetWidth,
+    embedLargeAsDataUri: true,
+    tightCircleCrop: useTightCircle,
+  });
   const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(blob);
 
@@ -186,9 +200,10 @@ export async function exportFlagRaster(
   doc: FlagDocument,
   format: 'png' | 'webp',
   targetWidth: number,
-  addClothTexture = false
+  addClothTexture = false,
+  tightCircleCrop = false
 ): Promise<void> {
-  const canvas = await renderFlagToCanvas(doc, targetWidth, addClothTexture);
+  const canvas = await renderFlagToCanvas(doc, targetWidth, addClothTexture, tightCircleCrop);
   const mime = format === 'webp' ? 'image/webp' : 'image/png';
   const dataUrl = canvas.toDataURL(mime, 0.96);
   const slug = doc.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'flag';

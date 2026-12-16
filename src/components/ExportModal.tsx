@@ -15,16 +15,22 @@ interface ExportModalProps {
 }
 
 export function ExportModal({ doc, onClose }: ExportModalProps) {
+  const isCircleCut = doc.cut === 'circle';
   const [tab, setTab] = useState<'image' | 'svg'>('image');
   const [format, setFormat] = useState<'png' | 'webp'>('png');
-  const [targetWidth, setTargetWidth] = useState(1800);
+  const [tightCircleCrop, setTightCircleCrop] = useState(true);
+  const [targetWidth, setTargetWidth] = useState(isCircleCut ? 512 : 1800);
   const [clothTexture, setClothTexture] = useState(false);
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   const { width: baseW, height: baseH } = getFlagDimensions(doc.ratioW, doc.ratioH);
-  const targetHeight = Math.round((targetWidth / baseW) * baseH);
-  const svgCode = useMemo(() => buildStandaloneSvg(doc, { width: baseW }), [doc, baseW]);
+  const useTightCircle = isCircleCut && tightCircleCrop;
+  const targetHeight = useTightCircle ? targetWidth : Math.round((targetWidth / baseW) * baseH);
+  const svgCode = useMemo(
+    () => buildStandaloneSvg(doc, { width: useTightCircle ? 512 : baseW, tightCircleCrop: useTightCircle }),
+    [doc, baseW, useTightCircle]
+  );
   const previewSvgText =
     svgCode.length > 120_000
       ? `${svgCode.slice(0, 120_000)}\n\n<!-- Preview truncated (${Math.round(svgCode.length / 1024)} KB total). Copy & Download export the full SVG. -->`
@@ -42,7 +48,7 @@ export function ExportModal({ doc, onClose }: ExportModalProps) {
   const handleDownloadRaster = async () => {
     setExporting(true);
     try {
-      await exportFlagRaster(doc, format, targetWidth, clothTexture);
+      await exportFlagRaster(doc, format, targetWidth, clothTexture, useTightCircle);
     } finally {
       setExporting(false);
     }
@@ -93,6 +99,27 @@ export function ExportModal({ doc, onClose }: ExportModalProps) {
         </div>
 
         <div className="p-4 overflow-y-auto space-y-4">
+          {isCircleCut && (
+            <label className="flex items-center justify-between gap-2 bg-[#0D0F14] border border-[#38BDF8]/30 rounded-lg px-3 py-2 text-xs text-slate-200 cursor-pointer">
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={tightCircleCrop}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setTightCircleCrop(next);
+                    setTargetWidth(next ? 512 : 1800);
+                  }}
+                  className="accent-[#38BDF8]"
+                />
+                <span>Trim transparent side margins to 1:1 square icon</span>
+              </div>
+              <span className="text-[10px] font-mono-code text-[#38BDF8]">
+                {tightCircleCrop ? '1:1 Icon' : `${doc.ratioW}:${doc.ratioH}`}
+              </span>
+            </label>
+          )}
+
           {tab === 'image' ? (
             <>
               <div className="grid grid-cols-2 gap-3">
@@ -119,7 +146,7 @@ export function ExportModal({ doc, onClose }: ExportModalProps) {
                 <div className="space-y-1.5">
                   <div className="text-xs font-medium text-slate-300">Resolution Preset</div>
                   <div className="grid grid-cols-4 gap-1.5">
-                    {[900, 1800, 2700, 3840].map((w) => (
+                    {(useTightCircle ? [256, 512, 1024, 2048] : [900, 1800, 2700, 3840]).map((w) => (
                       <button
                         key={w}
                         type="button"
@@ -140,7 +167,7 @@ export function ExportModal({ doc, onClose }: ExportModalProps) {
               <div className="flex items-center justify-between bg-[#0D0F14] border border-[#2A303E] rounded-lg px-3 py-2 text-xs">
                 <span className="text-slate-400">Output Dimensions</span>
                 <span className="font-mono-code text-slate-100">
-                  {targetWidth} × {targetHeight} px ({doc.ratioW}:{doc.ratioH})
+                  {targetWidth} × {targetHeight} px ({useTightCircle ? '1:1 Icon' : `${doc.ratioW}:${doc.ratioH}`})
                 </span>
               </div>
 

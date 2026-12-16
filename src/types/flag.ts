@@ -1,5 +1,6 @@
 export type FlagCut =
   | 'rectangle'
+  | 'circle'
   | 'swallowtail'
   | 'swallowtail-tongue'
   | 'pennant'

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Circle,
   Code2,
   Download,
   Flag,
@@ -151,6 +152,22 @@ export function TopBar({
             ))}
           </select>
         </label>
+
+        <button
+          type="button"
+          onClick={() =>
+            onUpdateMeta({ cut: doc.cut === 'circle' ? 'rectangle' : 'circle' })
+          }
+          title={doc.cut === 'circle' ? 'Switch back to Rectangle' : 'Crop Flag to Circle Icon'}
+          className={`px-2 py-1 rounded text-xs font-medium flex items-center gap-1.5 border transition-colors ${
+            doc.cut === 'circle'
+              ? 'bg-[#E5A93C]/15 border-[#E5A93C]/60 text-[#E5A93C]'
+              : 'bg-[#0D0F14] border-[#2A303E] text-slate-300 hover:border-[#3A4255]'
+          }`}
+        >
+          <Circle className="w-3.5 h-3.5" />
+          <span className="hidden xl:inline">Circle</span>
+        </button>
 
         <button
           type="button"

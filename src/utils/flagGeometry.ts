@@ -31,8 +31,26 @@ export function getFlagDimensions(ratioW: number, ratioH: number): { width: numb
   return { width: w, height: h };
 }
 
+export function getCircleIconBounds(w: number, h: number): {
+  cx: number;
+  cy: number;
+  r: number;
+  minX: number;
+  minY: number;
+  size: number;
+} {
+  const r = Math.min(w, h) / 2;
+  const cx = w / 2;
+  const cy = h / 2;
+  return { cx, cy, r, minX: cx - r, minY: cy - r, size: r * 2 };
+}
+
 export function getFlagCutPath(cut: FlagCut, w: number, h: number): string {
   switch (cut) {
+    case 'circle': {
+      const { cx, cy, r } = getCircleIconBounds(w, h);
+      return `M ${cx.toFixed(2)} ${(cy - r).toFixed(2)} A ${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${cx.toFixed(2)} ${(cy + r).toFixed(2)} A ${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${cx.toFixed(2)} ${(cy - r).toFixed(2)} Z`;
+    }
     case 'swallowtail':
       return `M 0 0 L ${w} 0 L ${(w * 0.68).toFixed(2)} ${(h * 0.5).toFixed(2)} L ${w} ${h} L 0 ${h} Z`;
     case 'swallowtail-tongue':

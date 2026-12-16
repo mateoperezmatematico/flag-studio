@@ -76,6 +76,7 @@ export const ASPECT_RATIO_PRESETS: { label: string; ratioW: number; ratioH: numb
 
 export const FLAG_CUTS: { id: FlagCut; label: string; desc: string }[] = [
   { id: 'rectangle', label: 'Rectangle', desc: 'Standard rectangular flag' },
+  { id: 'circle', label: 'Circle Icon', desc: 'Circular crop for avatars & icons' },
   { id: 'swallowtail', label: 'Swallowtail', desc: 'Notched naval & cavalry ensign' },
   { id: 'swallowtail-tongue', label: 'Triple Tail', desc: 'Scandinavian state & royal ensign' },
   { id: 'pennant', label: 'Pennant', desc: 'Tapering triangular streamer' },

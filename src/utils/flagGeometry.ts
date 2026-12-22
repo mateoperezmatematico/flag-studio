@@ -27,7 +27,7 @@ export function getFlagDimensions(ratioW: number, ratioH: number): { width: numb
   const h = CANVAS_BASE_HEIGHT;
   const safeHoist = Math.max(0.2, ratioW || 2);
   const safeFly = Math.max(0.2, ratioH || 3);
-  const w = Math.max(180, Math.min(1800, Math.round(h * (safeFly / safeHoist))));
+  const w = Math.max(120, Math.min(3000, Math.round(h * (safeFly / safeHoist))));
   return { width: w, height: h };
 }
 

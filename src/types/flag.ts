@@ -191,4 +191,12 @@ export interface FlagPreset {
   document: Omit<FlagDocument, 'id' | 'updatedAt'>;
 }
 
+export interface CustomRatioPreset {
+  id: string;
+  label: string;
+  ratioW: number;
+  ratioH: number;
+  note?: string;
+}
+
 export type GuideStyle = 'none' | 'halves' | 'thirds' | 'vexillology';

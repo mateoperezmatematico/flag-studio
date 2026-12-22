@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer } from 'react';
 import type {
   ChargeLayer,
+  CustomRatioPreset,
   DivisionKind,
   DivisionLayer,
   FlagCut,
@@ -20,6 +21,7 @@ import { parseAndSanitizeSvg } from '../utils/svgProcessor';
 
 const CURRENT_STORAGE_KEY = 'vexilla_current_flag_v1';
 const SAVED_STORAGE_KEY = 'vexilla_saved_flags_v1';
+const CUSTOM_RATIOS_STORAGE_KEY = 'vexilla_custom_ratios_v1';
 const MAX_HISTORY = 40;
 const MAX_LOCALSTORAGE_CHARS = 3_500_000;
 
@@ -86,6 +88,34 @@ function loadSavedProjects(): FlagDocument[] {
   return [];
 }
 
+function loadCustomRatios(): CustomRatioPreset[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_RATIOS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (r): r is CustomRatioPreset =>
+            r &&
+            typeof r.id === 'string' &&
+            typeof r.label === 'string' &&
+            typeof r.ratioW === 'number' &&
+            typeof r.ratioH === 'number' &&
+            r.ratioW > 0 &&
+            r.ratioH > 0
+        );
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function formatRatioNum(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+}
+
 interface StoreState {
   present: FlagDocument;
   past: FlagDocument[];
@@ -93,6 +123,7 @@ interface StoreState {
   selectedLayerId: string | null;
   clipboardLayer: FlagLayer | null;
   savedProjects: FlagDocument[];
+  customRatios: CustomRatioPreset[];
 }
 
 type Action =
@@ -112,7 +143,9 @@ type Action =
   | { type: 'UNDO' }
   | { type: 'REDO' }
   | { type: 'SAVE_PROJECT' }
-  | { type: 'DELETE_SAVED_PROJECT'; id: string };
+  | { type: 'DELETE_SAVED_PROJECT'; id: string }
+  | { type: 'ADD_CUSTOM_RATIO'; ratioW: number; ratioH: number; note?: string }
+  | { type: 'DELETE_CUSTOM_RATIO'; id: string };
 
 function pushHistory(state: StoreState, nextPresent: FlagDocument, nextSelected?: string | null): StoreState {
   const past = [...state.past, state.present].slice(-MAX_HISTORY);
@@ -328,6 +361,48 @@ function reducer(state: StoreState, action: Action): StoreState {
       return { ...state, savedProjects: nextSaved };
     }
 
+    case 'ADD_CUSTOM_RATIO': {
+      const rw = Math.max(0.1, Math.min(100, Number(action.ratioW.toFixed(2))));
+      const rh = Math.max(0.1, Math.min(100, Number(action.ratioH.toFixed(2))));
+      const label = `${formatRatioNum(rw)}:${formatRatioNum(rh)}`;
+      const trimmedNote = action.note?.trim() || undefined;
+      const existingIdx = state.customRatios.findIndex(
+        (r) => r.ratioW === rw && r.ratioH === rh
+      );
+      let nextRatios: CustomRatioPreset[];
+      if (existingIdx >= 0) {
+        nextRatios = state.customRatios.map((r, i) =>
+          i === existingIdx ? { ...r, label, note: trimmedNote ?? r.note } : r
+        );
+      } else {
+        const entry: CustomRatioPreset = {
+          id: makeId('ratio'),
+          label,
+          ratioW: rw,
+          ratioH: rh,
+          note: trimmedNote,
+        };
+        nextRatios = [entry, ...state.customRatios];
+      }
+      try {
+        localStorage.setItem(CUSTOM_RATIOS_STORAGE_KEY, JSON.stringify(nextRatios));
+      } catch {
+        // ignore
+      }
+      const withRatio = pushHistory(state, { ...state.present, ratioW: rw, ratioH: rh });
+      return { ...withRatio, customRatios: nextRatios };
+    }
+
+    case 'DELETE_CUSTOM_RATIO': {
+      const nextRatios = state.customRatios.filter((r) => r.id !== action.id);
+      try {
+        localStorage.setItem(CUSTOM_RATIOS_STORAGE_KEY, JSON.stringify(nextRatios));
+      } catch {
+        // ignore
+      }
+      return { ...state, customRatios: nextRatios };
+    }
+
     default:
       return state;
   }
@@ -343,6 +418,7 @@ export function useFlagStore() {
       selectedLayerId: initial.layers[initial.layers.length - 1]?.id ?? null,
       clipboardLayer: null,
       savedProjects: loadSavedProjects(),
+      customRatios: loadCustomRatios(),
     };
   });
 
@@ -711,6 +787,17 @@ export function useFlagStore() {
   const pasteInternalLayer = useCallback(() => dispatch({ type: 'PASTE_INTERNAL_LAYER' }), []);
   const saveProject = useCallback(() => dispatch({ type: 'SAVE_PROJECT' }), []);
   const deleteSavedProject = useCallback((id: string) => dispatch({ type: 'DELETE_SAVED_PROJECT', id }), []);
+  const addCustomRatio = useCallback(
+    (ratioW: number, ratioH: number, note?: string) => {
+      if (!Number.isFinite(ratioW) || !Number.isFinite(ratioH) || ratioW <= 0 || ratioH <= 0) {
+        return false;
+      }
+      dispatch({ type: 'ADD_CUSTOM_RATIO', ratioW, ratioH, note });
+      return true;
+    },
+    []
+  );
+  const deleteCustomRatio = useCallback((id: string) => dispatch({ type: 'DELETE_CUSTOM_RATIO', id }), []);
 
   const selectedLayer = state.present.layers.find((l) => l.id === state.selectedLayerId) ?? null;
 
@@ -722,6 +809,7 @@ export function useFlagStore() {
     canRedo: state.future.length > 0,
     hasCopiedLayer: Boolean(state.clipboardLayer),
     savedProjects: state.savedProjects,
+    customRatios: state.customRatios,
     selectLayer,
     updateDocMeta,
     updateLayer,
@@ -748,5 +836,7 @@ export function useFlagStore() {
     pasteInternalLayer,
     saveProject,
     deleteSavedProject,
+    addCustomRatio,
+    deleteCustomRatio,
   };
 }

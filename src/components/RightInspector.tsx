@@ -9,9 +9,11 @@ import {
   RotateCcw,
   Trash2,
   Unlock,
+  X,
 } from 'lucide-react';
 import type {
   BlendMode,
+  CustomRatioPreset,
   DivisionKind,
   FlagCut,
   FlagDocument,
@@ -33,11 +35,14 @@ import { FlagPreviewSvg } from './FlagPreviewSvg';
 
 interface RightInspectorProps {
   doc: FlagDocument;
+  customRatios: CustomRatioPreset[];
   selectedLayer: FlagLayer | null;
   guideStyle: GuideStyle;
   onUpdateDocMeta: (
     patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor'>>
   ) => void;
+  onAddCustomRatio: (ratioW: number, ratioH: number, note?: string) => boolean;
+  onDeleteCustomRatio: (id: string) => void;
   onUpdateLayer: (id: string, patch: Partial<FlagLayer>) => void;
   onAlignLayer: (
     id: string,
@@ -51,9 +56,12 @@ const BLEND_MODES: BlendMode[] = ['normal', 'multiply', 'screen', 'overlay', 'da
 
 export function RightInspector({
   doc,
+  customRatios,
   selectedLayer,
   guideStyle,
   onUpdateDocMeta,
+  onAddCustomRatio,
+  onDeleteCustomRatio,
   onUpdateLayer,
   onAlignLayer,
   onSetGuideStyle,
@@ -84,30 +92,52 @@ export function RightInspector({
           </div>
 
           <div className="space-y-2">
-            <div className="text-[11px] font-medium text-slate-300">Aspect Ratio (Hoist : Fly)</div>
+            <div className="flex items-center justify-between">
+              <div className="text-[11px] font-medium text-slate-300">Aspect Ratio (Hoist : Fly)</div>
+              {!ASPECT_RATIO_PRESETS.some((p) => p.ratioW === doc.ratioW && p.ratioH === doc.ratioH) &&
+                !customRatios.some((r) => r.ratioW === doc.ratioW && r.ratioH === doc.ratioH) && (
+                  <button
+                    type="button"
+                    onClick={() => onAddCustomRatio(doc.ratioW, doc.ratioH)}
+                    className="text-[10px] text-[#E5A93C] hover:underline flex items-center gap-0.5"
+                  >
+                    <Plus className="w-3 h-3" /> Save {doc.ratioW}:{doc.ratioH}
+                  </button>
+                )}
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <label className="bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1 flex items-center justify-between text-xs">
                 <span className="text-slate-400">H</span>
                 <input
                   type="number"
-                  min={1}
-                  max={30}
-                  step={1}
+                  min={0.1}
+                  max={100}
+                  step="any"
                   value={doc.ratioW}
-                  onChange={(e) => onUpdateDocMeta({ ratioW: Math.max(1, Number(e.target.value) || 2) })}
-                  className="w-14 bg-transparent text-right text-slate-100 outline-none font-mono-code"
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v > 0) {
+                      onUpdateDocMeta({ ratioW: Math.max(0.1, Math.min(100, v)) });
+                    }
+                  }}
+                  className="w-16 bg-transparent text-right text-slate-100 outline-none font-mono-code"
                 />
               </label>
               <label className="bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1 flex items-center justify-between text-xs">
                 <span className="text-slate-400">W</span>
                 <input
                   type="number"
-                  min={1}
-                  max={40}
-                  step={1}
+                  min={0.1}
+                  max={100}
+                  step="any"
                   value={doc.ratioH}
-                  onChange={(e) => onUpdateDocMeta({ ratioH: Math.max(1, Number(e.target.value) || 3) })}
-                  className="w-14 bg-transparent text-right text-slate-100 outline-none font-mono-code"
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v > 0) {
+                      onUpdateDocMeta({ ratioH: Math.max(0.1, Math.min(100, v)) });
+                    }
+                  }}
+                  className="w-16 bg-transparent text-right text-slate-100 outline-none font-mono-code"
                 />
               </label>
             </div>
@@ -125,6 +155,32 @@ export function RightInspector({
                 >
                   {p.label}
                 </button>
+              ))}
+              {customRatios.map((r) => (
+                <span
+                  key={r.id}
+                  className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded text-[10px] font-mono-code border ${
+                    doc.ratioW === r.ratioW && doc.ratioH === r.ratioH
+                      ? 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#38BDF8]'
+                      : 'bg-[#1C202B] border-[#2A303E] text-slate-200 hover:border-[#3A4255]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    title={r.note || r.label}
+                    onClick={() => onUpdateDocMeta({ ratioW: r.ratioW, ratioH: r.ratioH })}
+                  >
+                    {r.label}
+                  </button>
+                  <button
+                    type="button"
+                    title={`Delete ${r.label}`}
+                    onClick={() => onDeleteCustomRatio(r.id)}
+                    className="text-slate-400 hover:text-red-400"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                </span>
               ))}
             </div>
           </div>

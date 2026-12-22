@@ -139,12 +139,19 @@ export default function App() {
     <div className="h-screen w-screen flex flex-col bg-[#0D0F14] text-[#F1F5F9] overflow-hidden">
       <TopBar
         doc={store.doc}
+        customRatios={store.customRatios}
         canUndo={store.canUndo}
         canRedo={store.canRedo}
         guideStyle={guideStyle}
         onUndo={store.undo}
         onRedo={store.redo}
         onUpdateMeta={store.updateDocMeta}
+        onAddCustomRatio={(w, h, note) => {
+          const ok = store.addCustomRatio(w, h, note);
+          if (ok) notify(`Saved custom ratio ${w}:${h}.`);
+          return ok;
+        }}
+        onDeleteCustomRatio={store.deleteCustomRatio}
         onCycleGuides={cycleGuides}
         onOpenPasteSvg={() => {
           setEditingSvgLayerId(null);
@@ -219,9 +226,16 @@ export default function App() {
 
         <RightInspector
           doc={store.doc}
+          customRatios={store.customRatios}
           selectedLayer={store.selectedLayer}
           guideStyle={guideStyle}
           onUpdateDocMeta={store.updateDocMeta}
+          onAddCustomRatio={(w, h, note) => {
+            const ok = store.addCustomRatio(w, h, note);
+            if (ok) notify(`Saved custom ratio ${w}:${h}.`);
+            return ok;
+          }}
+          onDeleteCustomRatio={store.deleteCustomRatio}
           onUpdateLayer={(id, patch) => store.updateLayer(id, patch as Partial<FlagLayer>)}
           onAlignLayer={store.alignLayer}
           onSetGuideStyle={setGuideStyle}

@@ -58,6 +58,7 @@ type DragMode =
       origY: number;
       origW: number;
       origH: number;
+      origRot: number;
       snapshot: FlagDocument;
     }
   | {
@@ -247,28 +248,70 @@ export function FlagCanvas({
           false
         );
       } else if (drag.kind === 'resize') {
-        const dW = dxSvg / canvasH;
-        const dH = dySvg / canvasH;
-        let nw = drag.origW;
-        let nh = drag.origH;
+        const theta = ((drag.origRot || 0) * Math.PI) / 180;
+        const cos = Math.cos(theta);
+        const sin = Math.sin(theta);
 
-        if (drag.handle.includes('e')) nw = Math.max(0.04, drag.origW + dW * 2);
-        if (drag.handle.includes('w')) nw = Math.max(0.04, drag.origW - dW * 2);
-        if (drag.handle.includes('s')) nh = Math.max(0.04, drag.origH + dH * 2);
-        if (drag.handle.includes('n')) nh = Math.max(0.04, drag.origH - dH * 2);
+        // Project pointer delta into the layer's local rotated coordinate frame
+        const localDx = dxSvg * cos + dySvg * sin;
+        const localDy = -dxSvg * sin + dySvg * cos;
 
-        if (e.shiftKey || drag.handle.length === 2) {
-          const aspect = drag.origW / Math.max(0.01, drag.origH);
-          if (Math.abs(dW) >= Math.abs(dH)) {
-            nh = Math.max(0.04, nw / aspect);
-          } else {
-            nw = Math.max(0.04, nh * aspect);
+        const sx = drag.handle.includes('e') ? 1 : drag.handle.includes('w') ? -1 : 0;
+        const sy = drag.handle.includes('s') ? 1 : drag.handle.includes('n') ? -1 : 0;
+
+        const origCx = drag.origX * canvasW;
+        const origCy = drag.origY * canvasH;
+        const origWpx = Math.max(12, drag.origW * canvasH);
+        const origHpx = Math.max(12, drag.origH * canvasH);
+        const minPx = Math.max(12, 0.04 * canvasH);
+        const aspect = origWpx / origHpx;
+
+        const fromCenter = e.altKey;
+        const mult = fromCenter ? 2 : 1;
+
+        let nwPx = sx !== 0 ? Math.max(minPx, origWpx + sx * localDx * mult) : origWpx;
+        let nhPx = sy !== 0 ? Math.max(minPx, origHpx + sy * localDy * mult) : origHpx;
+
+        const isCorner = sx !== 0 && sy !== 0;
+        if (isCorner || e.shiftKey) {
+          if (isCorner) {
+            const relX = Math.abs(nwPx - origWpx) / origWpx;
+            const relY = Math.abs(nhPx - origHpx) / origHpx;
+            if (relX >= relY) {
+              nhPx = Math.max(minPx, nwPx / aspect);
+              nwPx = nhPx * aspect;
+            } else {
+              nwPx = Math.max(minPx, nhPx * aspect);
+              nhPx = nwPx / aspect;
+            }
+          } else if (sx !== 0) {
+            nhPx = Math.max(minPx, nwPx / aspect);
+            nwPx = nhPx * aspect;
+          } else if (sy !== 0) {
+            nwPx = Math.max(minPx, nhPx * aspect);
+            nhPx = nwPx / aspect;
           }
+        }
+
+        let newCx = origCx;
+        let newCy = origCy;
+
+        if (!fromCenter) {
+          // Shift center by half the size change toward the dragged handle so the opposite edge/corner stays anchored
+          const shiftLocalX = (sx * (nwPx - origWpx)) / 2;
+          const shiftLocalY = (sy * (nhPx - origHpx)) / 2;
+          newCx = origCx + shiftLocalX * cos - shiftLocalY * sin;
+          newCy = origCy + shiftLocalX * sin + shiftLocalY * cos;
         }
 
         onUpdateLayer(
           drag.layerId,
-          { width: Number(nw.toFixed(4)), height: Number(nh.toFixed(4)) },
+          {
+            x: Number((newCx / canvasW).toFixed(6)),
+            y: Number((newCy / canvasH).toFixed(6)),
+            width: Number((nwPx / canvasH).toFixed(6)),
+            height: Number((nhPx / canvasH).toFixed(6)),
+          },
           false
         );
       }
@@ -336,6 +379,7 @@ export function FlagCanvas({
       origY: layer.y,
       origW: layer.width,
       origH: layer.height,
+      origRot: layer.rotation,
       snapshot: doc,
     });
   };

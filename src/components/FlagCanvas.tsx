@@ -273,7 +273,8 @@ export function FlagCanvas({
         let nhPx = sy !== 0 ? Math.max(minPx, origHpx + sy * localDy * mult) : origHpx;
 
         const isCorner = sx !== 0 && sy !== 0;
-        if (isCorner || e.shiftKey) {
+        const lockRatio = isCorner ? !e.shiftKey : e.shiftKey;
+        if (lockRatio) {
           if (isCorner) {
             const relX = Math.abs(nwPx - origWpx) / origWpx;
             const relY = Math.abs(nhPx - origHpx) / origHpx;
@@ -292,6 +293,101 @@ export function FlagCanvas({
             nhPx = nwPx / aspect;
           }
         }
+
+        let gx: number | null = null;
+        let gy: number | null = null;
+
+        // Magnetic snapping of moving edge(s) to flag sides, corners, centerlines, thirds & quarters
+        if (!fromCenter && Math.abs(sin) < 1e-4) {
+          const thresh = 12;
+          const worldSx = sx * Math.sign(cos || 1);
+          const worldSy = sy * Math.sign(cos || 1);
+          const snapTargetsX = [
+            0,
+            canvasW * 0.25,
+            canvasW / 3,
+            canvasW * 0.5,
+            (canvasW * 2) / 3,
+            canvasW * 0.75,
+            canvasW,
+          ];
+          const snapTargetsY = [
+            0,
+            canvasH * 0.25,
+            canvasH / 3,
+            canvasH * 0.5,
+            (canvasH * 2) / 3,
+            canvasH * 0.75,
+            canvasH,
+          ];
+
+          const anchorX = origCx - worldSx * (origWpx / 2);
+          const anchorY = origCy - worldSy * (origHpx / 2);
+
+          let bestX: { target: number; dist: number; nextW: number } | null = null;
+          if (worldSx !== 0) {
+            const movingX = anchorX + worldSx * nwPx;
+            for (const t of snapTargetsX) {
+              const nextW = worldSx * (t - anchorX);
+              if (nextW < minPx) continue;
+              const dist = Math.abs(movingX - t);
+              if (dist < thresh && (!bestX || dist < bestX.dist)) {
+                bestX = { target: t, dist, nextW };
+              }
+            }
+          }
+
+          let bestY: { target: number; dist: number; nextH: number } | null = null;
+          if (worldSy !== 0) {
+            const movingY = anchorY + worldSy * nhPx;
+            for (const t of snapTargetsY) {
+              const nextH = worldSy * (t - anchorY);
+              if (nextH < minPx) continue;
+              const dist = Math.abs(movingY - t);
+              if (dist < thresh && (!bestY || dist < bestY.dist)) {
+                bestY = { target: t, dist, nextH };
+              }
+            }
+          }
+
+          if (!lockRatio) {
+            if (bestX) {
+              nwPx = bestX.nextW;
+              gx = bestX.target;
+            }
+            if (bestY) {
+              nhPx = bestY.nextH;
+              gy = bestY.target;
+            }
+          } else if (bestX || bestY) {
+            const useX = Boolean(bestX && (!bestY || bestX.dist <= bestY.dist));
+            if (useX && bestX) {
+              const candH = Math.max(minPx, bestX.nextW / aspect);
+              nwPx = candH * aspect;
+              nhPx = candH;
+              gx = bestX.target;
+            } else if (bestY) {
+              const candW = Math.max(minPx, bestY.nextH * aspect);
+              nwPx = candW;
+              nhPx = candW / aspect;
+              gy = bestY.target;
+            }
+
+            // Highlight secondary edge guide too if it happens to land flush on a snap line
+            if (gx === null && worldSx !== 0) {
+              const resX = anchorX + worldSx * nwPx;
+              const hitX = snapTargetsX.find((t) => Math.abs(resX - t) <= 1);
+              if (hitX !== undefined) gx = hitX;
+            }
+            if (gy === null && worldSy !== 0) {
+              const resY = anchorY + worldSy * nhPx;
+              const hitY = snapTargetsY.find((t) => Math.abs(resY - t) <= 1);
+              if (hitY !== undefined) gy = hitY;
+            }
+          }
+        }
+
+        setSnapGuides({ x: gx, y: gy });
 
         let newCx = origCx;
         let newCy = origCy;

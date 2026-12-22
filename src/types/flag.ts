@@ -199,4 +199,20 @@ export interface CustomRatioPreset {
   note?: string;
 }
 
+export type LayerAlignTarget =
+  | 'top-left'
+  | 'top'
+  | 'top-right'
+  | 'left'
+  | 'center'
+  | 'right'
+  | 'bottom-left'
+  | 'bottom'
+  | 'bottom-right'
+  | 'center-x'
+  | 'center-y'
+  | 'hoist'
+  | 'fly'
+  | 'canton';
+
 export type GuideStyle = 'none' | 'halves' | 'thirds' | 'vexillology';

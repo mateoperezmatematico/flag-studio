@@ -8,6 +8,7 @@ import type {
   FlagDocument,
   FlagLayer,
   FlagPreset,
+  LayerAlignTarget,
   PositionedLayer,
   ShapeLayer,
   ShieldLayer,
@@ -18,6 +19,7 @@ import type {
 import { FLAG_PRESETS } from '../data/presets';
 import { DIVISION_OPTIONS } from '../data/palettes';
 import { parseAndSanitizeSvg } from '../utils/svgProcessor';
+import { edgePercentToLayerCenter, getFlagDimensions } from '../utils/flagGeometry';
 
 const CURRENT_STORAGE_KEY = 'vexilla_current_flag_v1';
 const SAVED_STORAGE_KEY = 'vexilla_saved_flags_v1';
@@ -760,25 +762,61 @@ export function useFlagStore() {
   }, []);
 
   const alignLayer = useCallback(
-    (id: string, align: 'center-x' | 'center-y' | 'center' | 'hoist' | 'fly' | 'canton') => {
+    (id: string, align: LayerAlignTarget) => {
       const layer = state.present.layers.find((l) => l.id === id);
       if (!layer || layer.type === 'division') return;
-      const patch: Partial<PositionedLayer> = {};
-      if (align === 'center-x') patch.x = 0.5;
-      if (align === 'center-y') patch.y = 0.5;
-      if (align === 'center') {
-        patch.x = 0.5;
-        patch.y = 0.5;
-      }
-      if (align === 'hoist') patch.x = 0.25;
-      if (align === 'fly') patch.x = 0.75;
-      if (align === 'canton') {
-        patch.x = 0.22;
-        patch.y = 0.26;
+      const { width: canvasW, height: canvasH } = getFlagDimensions(
+        state.present.ratioW,
+        state.present.ratioH
+      );
+      let patch: Partial<PositionedLayer> = {};
+      switch (align) {
+        case 'top-left':
+          patch = edgePercentToLayerCenter(layer, canvasW, canvasH, { xPct: 0, yPct: 0 });
+          break;
+        case 'top':
+          patch = edgePercentToLayerCenter(layer, canvasW, canvasH, { xPct: 50, yPct: 0 });
+          break;
+        case 'top-right':
+          patch = edgePercentToLayerCenter(layer, canvasW, canvasH, { xPct: 100, yPct: 0 });
+          break;
+        case 'left':
+          patch = edgePercentToLayerCenter(layer, canvasW, canvasH, { xPct: 0, yPct: 50 });
+          break;
+        case 'center':
+          patch = edgePercentToLayerCenter(layer, canvasW, canvasH, { xPct: 50, yPct: 50 });
+          break;
+        case 'right':
+          patch = edgePercentToLayerCenter(layer, canvasW, canvasH, { xPct: 100, yPct: 50 });
+          break;
+        case 'bottom-left':
+          patch = edgePercentToLayerCenter(layer, canvasW, canvasH, { xPct: 0, yPct: 100 });
+          break;
+        case 'bottom':
+          patch = edgePercentToLayerCenter(layer, canvasW, canvasH, { xPct: 50, yPct: 100 });
+          break;
+        case 'bottom-right':
+          patch = edgePercentToLayerCenter(layer, canvasW, canvasH, { xPct: 100, yPct: 100 });
+          break;
+        case 'center-x':
+          patch = edgePercentToLayerCenter(layer, canvasW, canvasH, { xPct: 50 });
+          break;
+        case 'center-y':
+          patch = edgePercentToLayerCenter(layer, canvasW, canvasH, { yPct: 50 });
+          break;
+        case 'hoist':
+          patch = { x: 0.25 };
+          break;
+        case 'fly':
+          patch = { x: 0.75 };
+          break;
+        case 'canton':
+          patch = { x: 0.22, y: 0.26 };
+          break;
       }
       dispatch({ type: 'UPDATE_LAYER', id, patch });
     },
-    [state.present.layers]
+    [state.present.layers, state.present.ratioW, state.present.ratioH]
   );
 
   const undo = useCallback(() => dispatch({ type: 'UNDO' }), []);

@@ -417,6 +417,74 @@ export function getLayerBox(
   };
 }
 
+/**
+ * Axis-aligned bounding box dimensions (effW, effH) after applying layer rotation.
+ */
+export function getRotatedLayerBounds(
+  layer: PositionedLayer,
+  canvasW: number,
+  canvasH: number
+): { cx: number; cy: number; w: number; h: number; effW: number; effH: number } {
+  const { cx, cy, w, h } = getLayerBox(layer, canvasW, canvasH);
+  const rad = ((layer.rotation || 0) * Math.PI) / 180;
+  const c = Math.abs(Math.cos(rad));
+  const s = Math.abs(Math.sin(rad));
+  const effW = w * c + h * s;
+  const effH = w * s + h * c;
+  return { cx, cy, w, h, effW, effH };
+}
+
+/**
+ * Converts normalized center coordinates (layer.x, layer.y) to edge-to-edge
+ * percentages where 0% = flush start edge (left/top) and 100% = flush end edge (right/bottom).
+ */
+export function layerCenterToEdgePercent(
+  layer: PositionedLayer,
+  canvasW: number,
+  canvasH: number
+): { xPct: number; yPct: number } {
+  const { cx, cy, effW, effH } = getRotatedLayerBounds(layer, canvasW, canvasH);
+  const spanX = canvasW - effW;
+  const spanY = canvasH - effH;
+  const xPct = Math.abs(spanX) >= 1 ? ((cx - effW / 2) / spanX) * 100 : (cx / canvasW) * 100;
+  const yPct = Math.abs(spanY) >= 1 ? ((cy - effH / 2) / spanY) * 100 : (cy / canvasH) * 100;
+  return {
+    xPct: Number(xPct.toFixed(1)),
+    yPct: Number(yPct.toFixed(1)),
+  };
+}
+
+/**
+ * Inverse of layerCenterToEdgePercent: converts edge-to-edge 0..100% values
+ * back to normalized center coordinates (layer.x, layer.y).
+ */
+export function edgePercentToLayerCenter(
+  layer: PositionedLayer,
+  canvasW: number,
+  canvasH: number,
+  patch: { xPct?: number; yPct?: number }
+): { x?: number; y?: number } {
+  const { effW, effH } = getRotatedLayerBounds(layer, canvasW, canvasH);
+  const out: { x?: number; y?: number } = {};
+  if (patch.xPct !== undefined) {
+    const spanX = canvasW - effW;
+    const cx =
+      Math.abs(spanX) >= 1
+        ? effW / 2 + (patch.xPct / 100) * spanX
+        : (patch.xPct / 100) * canvasW;
+    out.x = Number((cx / canvasW).toFixed(6));
+  }
+  if (patch.yPct !== undefined) {
+    const spanY = canvasH - effH;
+    const cy =
+      Math.abs(spanY) >= 1
+        ? effH / 2 + (patch.yPct / 100) * spanY
+        : (patch.yPct / 100) * canvasH;
+    out.y = Number((cy / canvasH).toFixed(6));
+  }
+  return out;
+}
+
 export function getPositionedTransformString(layer: PositionedLayer, canvasW: number, canvasH: number): string {
   const { cx, cy, w, h } = getLayerBox(layer, canvasW, canvasH);
   const sx = layer.flipX ? -1 : 1;

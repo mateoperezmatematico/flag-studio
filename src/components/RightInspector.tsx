@@ -19,6 +19,7 @@ import type {
   FlagDocument,
   FlagLayer,
   GuideStyle,
+  LayerAlignTarget,
   PositionedLayer,
   ShapeLayer,
   ShieldDivision,
@@ -27,7 +28,12 @@ import type {
 import { ASPECT_RATIO_PRESETS, DIVISION_OPTIONS, FLAG_CUTS } from '../data/palettes';
 import { SHIELD_DEFS, SHIELD_DIVISIONS } from '../data/shields';
 import { CHARGES } from '../data/charges';
-import { isPositionedLayer } from '../utils/flagGeometry';
+import {
+  edgePercentToLayerCenter,
+  getFlagDimensions,
+  isPositionedLayer,
+  layerCenterToEdgePercent,
+} from '../utils/flagGeometry';
 import { analyzeFlagDesign } from '../utils/vexillologyCheck';
 import { parseAndSanitizeSvg } from '../utils/svgProcessor';
 import { ColorInput } from './ColorInput';
@@ -44,10 +50,7 @@ interface RightInspectorProps {
   onAddCustomRatio: (ratioW: number, ratioH: number, note?: string) => boolean;
   onDeleteCustomRatio: (id: string) => void;
   onUpdateLayer: (id: string, patch: Partial<FlagLayer>) => void;
-  onAlignLayer: (
-    id: string,
-    align: 'center-x' | 'center-y' | 'center' | 'hoist' | 'fly' | 'canton'
-  ) => void;
+  onAlignLayer: (id: string, align: LayerAlignTarget) => void;
   onSetGuideStyle: (style: GuideStyle) => void;
   onOpenEditSvgModal: (layerId: string) => void;
 }
@@ -372,27 +375,59 @@ export function RightInspector({
             </button>
           </div>
 
+          {(() => {
+            const { width: canvasW, height: canvasH } = getFlagDimensions(doc.ratioW, doc.ratioH);
+            const { xPct, yPct } = layerCenterToEdgePercent(posLayer, canvasW, canvasH);
+            return (
+              <div className="space-y-1">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1 flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">X %</span>
+                    <input
+                      type="number"
+                      aria-label="X Position Percent"
+                      step={1}
+                      value={xPct}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        if (!Number.isFinite(val)) return;
+                        onUpdateLayer(
+                          posLayer.id,
+                          edgePercentToLayerCenter(posLayer, canvasW, canvasH, { xPct: val })
+                        );
+                      }}
+                      className="w-14 bg-transparent text-right font-mono-code text-slate-100 outline-none"
+                    />
+                  </label>
+                  <label className="bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1 flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">Y %</span>
+                    <input
+                      type="number"
+                      aria-label="Y Position Percent"
+                      step={1}
+                      value={yPct}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        if (!Number.isFinite(val)) return;
+                        onUpdateLayer(
+                          posLayer.id,
+                          edgePercentToLayerCenter(posLayer, canvasW, canvasH, { yPct: val })
+                        );
+                      }}
+                      className="w-14 bg-transparent text-right font-mono-code text-slate-100 outline-none"
+                    />
+                  </label>
+                </div>
+                <div className="text-[10px] text-slate-500 flex justify-between px-0.5">
+                  <span>0 = Start edge</span>
+                  <span>50 = Center</span>
+                  <span>100 = End edge</span>
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="grid grid-cols-2 gap-2">
-            <label className="bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1 flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">X %</span>
-              <input
-                type="number"
-                step={1}
-                value={Math.round(posLayer.x * 100)}
-                onChange={(e) => onUpdateLayer(posLayer.id, { x: Number(e.target.value) / 100 })}
-                className="w-14 bg-transparent text-right font-mono-code text-slate-100 outline-none"
-              />
-            </label>
-            <label className="bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1 flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">Y %</span>
-              <input
-                type="number"
-                step={1}
-                value={Math.round(posLayer.y * 100)}
-                onChange={(e) => onUpdateLayer(posLayer.id, { y: Number(e.target.value) / 100 })}
-                className="w-14 bg-transparent text-right font-mono-code text-slate-100 outline-none"
-              />
-            </label>
             <label className="bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1 flex items-center justify-between text-[11px]">
               <span className="text-slate-400">W</span>
               <input
@@ -451,35 +486,56 @@ export function RightInspector({
             />
           </label>
 
-          <div className="grid grid-cols-4 gap-1">
-            <button
-              type="button"
-              onClick={() => onAlignLayer(posLayer.id, 'center')}
-              className="py-1 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-[10px] text-slate-300"
-            >
-              Center
-            </button>
-            <button
-              type="button"
-              onClick={() => onAlignLayer(posLayer.id, 'hoist')}
-              className="py-1 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-[10px] text-slate-300"
-            >
-              Hoist
-            </button>
-            <button
-              type="button"
-              onClick={() => onAlignLayer(posLayer.id, 'fly')}
-              className="py-1 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-[10px] text-slate-300"
-            >
-              Fly
-            </button>
-            <button
-              type="button"
-              onClick={() => onAlignLayer(posLayer.id, 'canton')}
-              className="py-1 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-[10px] text-slate-300"
-            >
-              Canton
-            </button>
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-medium text-slate-400">Snap to Corners &amp; Sides</div>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  { id: 'top-left', label: '↖ Top-Left' },
+                  { id: 'top', label: '↑ Top' },
+                  { id: 'top-right', label: '↗ Top-Right' },
+                  { id: 'left', label: '← Left' },
+                  { id: 'center', label: '• Center' },
+                  { id: 'right', label: '→ Right' },
+                  { id: 'bottom-left', label: '↙ Bot-Left' },
+                  { id: 'bottom', label: '↓ Bottom' },
+                  { id: 'bottom-right', label: '↘ Bot-Right' },
+                ] as { id: LayerAlignTarget; label: string }[]
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={`Snap ${item.label}`}
+                  onClick={() => onAlignLayer(posLayer.id, item.id)}
+                  className="py-1 rounded bg-[#1C202B] hover:bg-[#38BDF8]/15 hover:border-[#38BDF8]/50 hover:text-[#38BDF8] border border-[#2A303E] text-[10px] text-slate-300 transition-colors"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              <button
+                type="button"
+                onClick={() => onAlignLayer(posLayer.id, 'hoist')}
+                className="py-1 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-[10px] text-slate-300"
+              >
+                Hoist
+              </button>
+              <button
+                type="button"
+                onClick={() => onAlignLayer(posLayer.id, 'fly')}
+                className="py-1 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-[10px] text-slate-300"
+              >
+                Fly
+              </button>
+              <button
+                type="button"
+                onClick={() => onAlignLayer(posLayer.id, 'canton')}
+                className="py-1 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-[10px] text-slate-300"
+              >
+                Canton
+              </button>
+            </div>
           </div>
         </div>
       )}

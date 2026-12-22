@@ -13,8 +13,14 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { FlagDocument, FlagLayer, GuideStyle, PositionedLayer } from '../types/flag';
-import { getFlagCutPath, getFlagDimensions, getLayerBox, isPositionedLayer } from '../utils/flagGeometry';
+import type { FlagDocument, FlagLayer, GuideStyle, LayerAlignTarget, PositionedLayer } from '../types/flag';
+import {
+  getFlagCutPath,
+  getFlagDimensions,
+  getLayerBox,
+  getRotatedLayerBounds,
+  isPositionedLayer,
+} from '../utils/flagGeometry';
 import { LayerRenderer } from './LayerRenderer';
 
 interface FlagCanvasProps {
@@ -24,7 +30,7 @@ interface FlagCanvasProps {
   onSelectLayer: (id: string | null) => void;
   onUpdateLayer: (id: string, patch: Partial<FlagLayer>, recordHistory?: boolean) => void;
   onCommitSnapshot: (snapshot: FlagDocument) => void;
-  onAlignLayer: (id: string, align: 'center-x' | 'center-y' | 'center' | 'hoist' | 'fly' | 'canton') => void;
+  onAlignLayer: (id: string, align: LayerAlignTarget) => void;
   onMoveStep: (id: string, delta: -1 | 1) => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
@@ -175,34 +181,69 @@ export function FlagCanvas({
       const dySvg = (e.clientY - drag.startClientY) * scale;
 
       if (drag.kind === 'move') {
-        let nx = drag.origX + dxSvg / canvasW;
-        let ny = drag.origY + dySvg / canvasH;
+        let cx = drag.origX * canvasW + dxSvg;
+        let cy = drag.origY * canvasH + dySvg;
         let gx: number | null = null;
         let gy: number | null = null;
 
         if (!e.altKey) {
-          const snapTargets = [0.25, 1 / 3, 0.5, 2 / 3, 0.75];
-          const threshX = 10 / canvasW;
-          const threshY = 10 / canvasH;
-          for (const t of snapTargets) {
-            if (Math.abs(nx - t) < threshX) {
-              nx = t;
-              gx = t * canvasW;
-              break;
+          const movingLayer = doc.layers.find((l) => l.id === drag.layerId);
+          const eff =
+            movingLayer && isPositionedLayer(movingLayer)
+              ? getRotatedLayerBounds(movingLayer, canvasW, canvasH)
+              : { effW: 0, effH: 0 };
+          const halfW = eff.effW / 2;
+          const halfH = eff.effH / 2;
+          const thresh = 12;
+
+          // Pick closest candidate for X (edges, corners, center, thirds/quarters, edges-to-midline)
+          const xCandidates: { target: number; guide: number }[] = [
+            { target: halfW, guide: 0 },
+            { target: canvasW - halfW, guide: canvasW },
+            { target: canvasW * 0.5, guide: canvasW * 0.5 },
+            { target: canvasW * 0.5 + halfW, guide: canvasW * 0.5 },
+            { target: canvasW * 0.5 - halfW, guide: canvasW * 0.5 },
+            { target: canvasW * 0.25, guide: canvasW * 0.25 },
+            { target: canvasW / 3, guide: canvasW / 3 },
+            { target: (canvasW * 2) / 3, guide: (canvasW * 2) / 3 },
+            { target: canvasW * 0.75, guide: canvasW * 0.75 },
+          ];
+          let bestDx = thresh;
+          for (const cand of xCandidates) {
+            const dist = Math.abs(cx - cand.target);
+            if (dist < bestDx) {
+              bestDx = dist;
+              cx = cand.target;
+              gx = cand.guide;
             }
           }
-          for (const t of snapTargets) {
-            if (Math.abs(ny - t) < threshY) {
-              ny = t;
-              gy = t * canvasH;
-              break;
+
+          // Pick closest candidate for Y
+          const yCandidates: { target: number; guide: number }[] = [
+            { target: halfH, guide: 0 },
+            { target: canvasH - halfH, guide: canvasH },
+            { target: canvasH * 0.5, guide: canvasH * 0.5 },
+            { target: canvasH * 0.5 + halfH, guide: canvasH * 0.5 },
+            { target: canvasH * 0.5 - halfH, guide: canvasH * 0.5 },
+            { target: canvasH * 0.25, guide: canvasH * 0.25 },
+            { target: canvasH / 3, guide: canvasH / 3 },
+            { target: (canvasH * 2) / 3, guide: (canvasH * 2) / 3 },
+            { target: canvasH * 0.75, guide: canvasH * 0.75 },
+          ];
+          let bestDy = thresh;
+          for (const cand of yCandidates) {
+            const dist = Math.abs(cy - cand.target);
+            if (dist < bestDy) {
+              bestDy = dist;
+              cy = cand.target;
+              gy = cand.guide;
             }
           }
         }
         setSnapGuides({ x: gx, y: gy });
         onUpdateLayer(
           drag.layerId,
-          { x: Number(nx.toFixed(4)), y: Number(ny.toFixed(4)) },
+          { x: Number((cx / canvasW).toFixed(6)), y: Number((cy / canvasH).toFixed(6)) },
           false
         );
       } else if (drag.kind === 'resize') {
@@ -469,7 +510,7 @@ export function FlagCanvas({
               x2={snapGuides.x}
               y2={canvasH}
               stroke="#38BDF8"
-              strokeWidth={1.6 / zoom}
+              strokeWidth={2.5 / zoom}
               pointerEvents="none"
             />
           )}
@@ -480,7 +521,7 @@ export function FlagCanvas({
               x2={canvasW}
               y2={snapGuides.y}
               stroke="#38BDF8"
-              strokeWidth={1.6 / zoom}
+              strokeWidth={2.5 / zoom}
               pointerEvents="none"
             />
           )}

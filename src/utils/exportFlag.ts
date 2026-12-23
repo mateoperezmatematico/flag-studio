@@ -215,6 +215,35 @@ export async function exportFlagRaster(
   a.remove();
 }
 
+export async function copyFlagPngToClipboard(
+  doc: FlagDocument,
+  targetWidth: number,
+  addClothTexture = false,
+  tightCircleCrop = false
+): Promise<void> {
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+    throw new Error('Image clipboard copy is not supported in this browser. Try downloading instead.');
+  }
+
+  const blobPromise = (async () => {
+    const canvas = await renderFlagToCanvas(doc, targetWidth, addClothTexture, tightCircleCrop);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/png')
+    );
+    if (!blob) throw new Error('Failed to encode PNG image.');
+    return blob;
+  })();
+
+  try {
+    // Pass Promise<Blob> directly to preserve user-gesture activation in Safari/Chrome
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+  } catch {
+    // Fallback for browsers that require a resolved Blob in ClipboardItem
+    const blob = await blobPromise;
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  }
+}
+
 export function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8'): void {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);

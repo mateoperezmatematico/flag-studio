@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, Globe, Loader2, Plus, Search } from 'lucide-react';
+import { ExternalLink, Globe, Loader2, Map as MapIcon, Plus, Search } from 'lucide-react';
 import {
   WIKIMEDIA_CATEGORIES,
   fetchWikimediaCurated,
@@ -15,10 +15,15 @@ interface WikimediaPanelProps {
     name: string,
     source: SvgSourceMeta
   ) => { ok: boolean; error?: string };
+  onUseSvgAsMask: (
+    rawSvg: string,
+    name: string,
+    source: SvgSourceMeta
+  ) => { ok: boolean; error?: string };
   onNotify: (msg: string, kind?: 'info' | 'error') => void;
 }
 
-export function WikimediaPanel({ onImportSvg, onNotify }: WikimediaPanelProps) {
+export function WikimediaPanel({ onImportSvg, onUseSvgAsMask, onNotify }: WikimediaPanelProps) {
   const [query, setQuery] = useState('');
   const [activeCat, setActiveCat] = useState(WIKIMEDIA_CATEGORIES[1].id); // Coats of Arms default
   const [items, setItems] = useState<WikimediaItem[]>([]);
@@ -66,20 +71,25 @@ export function WikimediaPanel({ onImportSvg, onNotify }: WikimediaPanelProps) {
     }
   };
 
-  const handleAddItem = async (item: WikimediaItem) => {
+  const handleAddItem = async (item: WikimediaItem, asMask = false) => {
     setImportingId(item.pageid);
     try {
       const { rawSvg, isEmbeddedFallback } = await fetchWikimediaSvgSource(item);
-      const res = onImportSvg(rawSvg, item.cleanTitle, {
+      const meta: SvgSourceMeta = {
         provider: 'wikimedia',
         title: item.cleanTitle,
         pageUrl: item.pageUrl,
         author: item.author,
         license: item.license,
         fallbackUrl: isEmbeddedFallback ? item.thumbUrl : undefined,
-      });
+      };
+      const res = asMask
+        ? onUseSvgAsMask(rawSvg, item.cleanTitle, meta)
+        : onImportSvg(rawSvg, item.cleanTitle, meta);
       if (!res.ok) {
         onNotify(res.error || 'Could not parse Wikimedia SVG.', 'error');
+      } else if (asMask) {
+        onNotify(`Applied "${item.cleanTitle}" as flag mask!`);
       } else {
         onNotify(
           isEmbeddedFallback
@@ -200,19 +210,31 @@ export function WikimediaPanel({ onImportSvg, onNotify }: WikimediaPanelProps) {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={isImporting}
-                    onClick={() => handleAddItem(item)}
-                    className="mt-2 w-full py-1 rounded bg-[#252A38] hover:bg-[#38BDF8] hover:text-[#0D0F14] text-slate-200 text-[11px] font-medium flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
-                  >
-                    {isImporting ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Plus className="w-3 h-3" />
-                    )}
-                    <span>{isImporting ? 'Fetching...' : 'Add Layer'}</span>
-                  </button>
+                  <div className="mt-2 flex gap-1">
+                    <button
+                      type="button"
+                      disabled={isImporting}
+                      onClick={() => handleAddItem(item, false)}
+                      className="flex-1 py-1 rounded bg-[#252A38] hover:bg-[#38BDF8] hover:text-[#0D0F14] text-slate-200 text-[10px] font-medium flex items-center justify-center gap-0.5 transition-colors disabled:opacity-50"
+                    >
+                      {isImporting ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Plus className="w-3 h-3" />
+                      )}
+                      <span>{isImporting ? '...' : 'Layer'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isImporting}
+                      title="Use as flag shape / map mask"
+                      onClick={() => handleAddItem(item, true)}
+                      className="px-2 py-1 rounded bg-[#252A38] hover:bg-[#E5A93C] hover:text-[#0D0F14] text-[#E5A93C] text-[10px] font-medium flex items-center justify-center gap-0.5 transition-colors disabled:opacity-50"
+                    >
+                      <MapIcon className="w-3 h-3" />
+                      <span>Mask</span>
+                    </button>
+                  </div>
                 </div>
               );
             })}

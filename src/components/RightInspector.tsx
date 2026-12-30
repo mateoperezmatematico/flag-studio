@@ -5,6 +5,7 @@ import {
   Code2,
   ExternalLink,
   Lock,
+  Map as MapIcon,
   Plus,
   RotateCcw,
   Trash2,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import type {
   BlendMode,
+  CustomFlagMask,
   CustomRatioPreset,
   DivisionKind,
   FlagCut,
@@ -20,6 +22,7 @@ import type {
   FlagLayer,
   GuideStyle,
   LayerAlignTarget,
+  MaskFitMode,
   PositionedLayer,
   ShapeLayer,
   ShieldDivision,
@@ -45,8 +48,12 @@ interface RightInspectorProps {
   selectedLayer: FlagLayer | null;
   guideStyle: GuideStyle;
   onUpdateDocMeta: (
-    patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor'>>
+    patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor' | 'customMask'>>
   ) => void;
+  onUpdateCustomMask: (patch: Partial<CustomFlagMask>) => void;
+  onMatchRatioToMask: () => void;
+  onOpenMaskModal: () => void;
+  onPromoteSvgToMask: (layerId: string) => void;
   onAddCustomRatio: (ratioW: number, ratioH: number, note?: string) => boolean;
   onDeleteCustomRatio: (id: string) => void;
   onUpdateLayer: (id: string, patch: Partial<FlagLayer>) => void;
@@ -63,6 +70,10 @@ export function RightInspector({
   selectedLayer,
   guideStyle,
   onUpdateDocMeta,
+  onUpdateCustomMask,
+  onMatchRatioToMask,
+  onOpenMaskModal,
+  onPromoteSvgToMask,
   onAddCustomRatio,
   onDeleteCustomRatio,
   onUpdateLayer,
@@ -196,7 +207,13 @@ export function RightInspector({
                   key={c.id}
                   type="button"
                   title={c.desc}
-                  onClick={() => onUpdateDocMeta({ cut: c.id as FlagCut })}
+                  onClick={() => {
+                    if (c.id === 'custom-svg' && !doc.customMask) {
+                      onOpenMaskModal();
+                      return;
+                    }
+                    onUpdateDocMeta({ cut: c.id as FlagCut });
+                  }}
                   className={`px-2 py-1.5 rounded text-[11px] text-left border transition-colors ${
                     doc.cut === c.id
                       ? 'bg-[#38BDF8]/15 border-[#38BDF8]/60 text-[#38BDF8] font-medium'
@@ -208,6 +225,73 @@ export function RightInspector({
               ))}
             </div>
           </div>
+
+          {doc.cut === 'custom-svg' && doc.customMask && (
+            <div className="p-2.5 rounded-lg bg-[#0D0F14] border border-[#38BDF8]/40 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <MapIcon className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                  <span className="text-[11px] font-semibold text-slate-100 truncate">
+                    {doc.customMask.name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  title="Remove custom mask"
+                  onClick={() => onUpdateDocMeta({ cut: 'rectangle', customMask: undefined })}
+                  className="p-1 rounded hover:bg-red-500/20 text-slate-400 hover:text-red-400"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                  Mask Fit
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'meet', label: 'Contain' },
+                      { id: 'slice', label: 'Cover' },
+                      { id: 'none', label: 'Stretch' },
+                    ] as { id: MaskFitMode; label: string }[]
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onUpdateCustomMask({ fit: m.id })}
+                      className={`py-1 rounded text-[10px] border transition-colors ${
+                        doc.customMask?.fit === m.id
+                          ? 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#38BDF8] font-medium'
+                          : 'bg-[#1C202B] border-[#2A303E] text-slate-300'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={onOpenMaskModal}
+                  className="py-1.5 px-2 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-[11px] text-slate-200 flex items-center justify-center gap-1"
+                >
+                  <Code2 className="w-3 h-3 text-[#E5A93C]" />
+                  <span>Edit Mask</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onMatchRatioToMask}
+                  className="py-1.5 px-2 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#38BDF8]/40 text-[11px] text-[#38BDF8] font-medium"
+                >
+                  Match Ratio
+                </button>
+              </div>
+            </div>
+          )}
 
           <ColorInput
             label="Canvas Base"
@@ -1156,6 +1240,15 @@ export function RightInspector({
                 {inlineSvgOpen ? 'Hide' : 'Inline'}
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => onPromoteSvgToMask(selectedLayer.id)}
+              className="w-full py-1.5 px-2.5 rounded bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/50 text-[#38BDF8] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+              <span>Use as Flag Mask</span>
+            </button>
 
             {inlineSvgOpen && (
               selectedLayer.rawSvg.length > 80_000 ? (

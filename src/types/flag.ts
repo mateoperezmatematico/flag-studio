@@ -1,12 +1,24 @@
 export type FlagCut =
   | 'rectangle'
   | 'circle'
+  | 'custom-svg'
   | 'swallowtail'
   | 'swallowtail-tongue'
   | 'pennant'
   | 'burgee'
   | 'guidon'
   | 'gonfalon';
+
+export type MaskFitMode = 'meet' | 'slice' | 'none';
+
+export interface CustomFlagMask {
+  name: string;
+  rawSvg: string;
+  viewBox: string;
+  fit: MaskFitMode;
+  aspectRatio: number;
+  source?: SvgSourceMeta;
+}
 
 export type BlendMode =
   | 'normal'
@@ -178,6 +190,7 @@ export interface FlagDocument {
   ratioW: number;
   ratioH: number;
   cut: FlagCut;
+  customMask?: CustomFlagMask;
   backgroundColor: string;
   layers: FlagLayer[];
   updatedAt: number;

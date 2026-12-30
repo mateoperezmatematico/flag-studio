@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -21,6 +21,7 @@ import {
   getRotatedLayerBounds,
   isPositionedLayer,
 } from '../utils/flagGeometry';
+import { parseSvgAsMask } from '../utils/svgProcessor';
 import { LayerRenderer } from './LayerRenderer';
 
 interface FlagCanvasProps {
@@ -106,6 +107,33 @@ export function FlagCanvas({
 
   const { width: canvasW, height: canvasH } = getFlagDimensions(doc.ratioW, doc.ratioH);
   const cutPath = getFlagCutPath(doc.cut, canvasW, canvasH);
+
+  const activeCustomMask = doc.cut === 'custom-svg' && doc.customMask ? doc.customMask : null;
+  const parsedMask = useMemo(() => {
+    if (!activeCustomMask) return null;
+    const res = parseSvgAsMask(activeCustomMask.rawSvg, 'studio_mask', activeCustomMask.viewBox);
+    return res.ok ? res : null;
+  }, [activeCustomMask]);
+
+  const [maskBlobUrl, setMaskBlobUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!parsedMask || !parsedMask.isLarge) {
+      setMaskBlobUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(
+      new Blob([parsedMask.maskSvg], { type: 'image/svg+xml;charset=utf-8' })
+    );
+    setMaskBlobUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [parsedMask]);
+
+  const maskPar =
+    activeCustomMask?.fit === 'none'
+      ? 'none'
+      : activeCustomMask?.fit === 'slice'
+        ? 'xMidYMid slice'
+        : 'xMidYMid meet';
 
   const cantonDiv = doc.layers.find((l) => l.type === 'division' && l.kind === 'canton');
   const cantonW =
@@ -570,12 +598,49 @@ export function FlagCanvas({
             <clipPath id="studio-cut-clip">
               <path d={cutPath} />
             </clipPath>
+            {parsedMask && (
+              <mask
+                id="studio-cut-mask"
+                maskUnits="userSpaceOnUse"
+                x={0}
+                y={0}
+                width={canvasW}
+                height={canvasH}
+                style={{ maskType: 'luminance' }}
+              >
+                {parsedMask.isLarge ? (
+                  maskBlobUrl && (
+                    <image
+                      href={maskBlobUrl}
+                      x={0}
+                      y={0}
+                      width={canvasW}
+                      height={canvasH}
+                      preserveAspectRatio={maskPar}
+                    />
+                  )
+                ) : (
+                  <svg
+                    x={0}
+                    y={0}
+                    width={canvasW}
+                    height={canvasH}
+                    viewBox={parsedMask.viewBox}
+                    preserveAspectRatio={maskPar}
+                    dangerouslySetInnerHTML={{ __html: parsedMask.innerMarkup }}
+                  />
+                )}
+              </mask>
+            )}
             <clipPath id="studio-canton-clip">
               <rect x={0} y={0} width={cantonW} height={cantonH} />
             </clipPath>
           </defs>
 
-          <g clipPath="url(#studio-cut-clip)">
+          <g
+            clipPath={parsedMask ? undefined : 'url(#studio-cut-clip)'}
+            mask={parsedMask ? 'url(#studio-cut-mask)' : undefined}
+          >
             <rect
               x={0}
               y={0}
@@ -603,14 +668,16 @@ export function FlagCanvas({
             ))}
           </g>
 
-          {/* Flag Cut Outline */}
-          <path
-            d={cutPath}
-            fill="none"
-            stroke="rgba(255,255,255,0.16)"
-            strokeWidth={1.5 / zoom}
-            pointerEvents="none"
-          />
+          {/* Flag Cut Outline (hidden for custom SVG masks) */}
+          {!parsedMask && (
+            <path
+              d={cutPath}
+              fill="none"
+              stroke="rgba(255,255,255,0.16)"
+              strokeWidth={1.5 / zoom}
+              pointerEvents="none"
+            />
+          )}
 
           {/* Vexillology Construction Guides */}
           {guideStyle !== 'none' && (

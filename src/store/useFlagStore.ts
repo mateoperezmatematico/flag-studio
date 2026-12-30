@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer } from 'react';
 import type {
   ChargeLayer,
+  CustomFlagMask,
   CustomRatioPreset,
   DivisionKind,
   DivisionLayer,
@@ -18,7 +19,7 @@ import type {
 } from '../types/flag';
 import { FLAG_PRESETS } from '../data/presets';
 import { DIVISION_OPTIONS } from '../data/palettes';
-import { parseAndSanitizeSvg } from '../utils/svgProcessor';
+import { parseAndSanitizeSvg, parseSvgAsMask } from '../utils/svgProcessor';
 import { edgePercentToLayerCenter, getFlagDimensions } from '../utils/flagGeometry';
 
 const CURRENT_STORAGE_KEY = 'vexilla_current_flag_v1';
@@ -55,6 +56,12 @@ function cloneLayer(layer: FlagLayer): FlagLayer {
 function cloneDoc(doc: FlagDocument): FlagDocument {
   return {
     ...doc,
+    customMask: doc.customMask
+      ? {
+          ...doc.customMask,
+          source: doc.customMask.source ? { ...doc.customMask.source } : undefined,
+        }
+      : undefined,
     layers: doc.layers.map(cloneLayer),
   };
 }
@@ -130,7 +137,8 @@ interface StoreState {
 
 type Action =
   | { type: 'SELECT_LAYER'; id: string | null }
-  | { type: 'UPDATE_DOC_META'; patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor'>> }
+  | { type: 'UPDATE_DOC_META'; patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor' | 'customMask'>> }
+  | { type: 'PROMOTE_SVG_TO_MASK'; layerId: string; customMask: CustomFlagMask }
   | { type: 'ADD_LAYER'; layer: FlagLayer; select?: boolean }
   | { type: 'UPDATE_LAYER'; id: string; patch: Partial<FlagLayer>; recordHistory?: boolean }
   | { type: 'COMMIT_SNAPSHOT'; snapshotBeforeDrag: FlagDocument }
@@ -168,6 +176,22 @@ function reducer(state: StoreState, action: Action): StoreState {
     case 'UPDATE_DOC_META': {
       const next = { ...state.present, ...action.patch };
       return pushHistory(state, next);
+    }
+
+    case 'PROMOTE_SVG_TO_MASK': {
+      const nextLayers = state.present.layers.filter((l) => l.id !== action.layerId);
+      const nextSelected =
+        state.selectedLayerId === action.layerId ? null : state.selectedLayerId;
+      return pushHistory(
+        state,
+        {
+          ...state.present,
+          cut: 'custom-svg',
+          customMask: action.customMask,
+          layers: nextLayers,
+        },
+        nextSelected
+      );
     }
 
     case 'ADD_LAYER': {
@@ -427,10 +451,11 @@ export function useFlagStore() {
   useEffect(() => {
     const timer = setTimeout(() => {
       try {
-        const approxChars = state.present.layers.reduce(
-          (sum, l) => sum + (l.type === 'svg' ? l.rawSvg.length : 120),
-          200
-        );
+        const approxChars =
+          state.present.layers.reduce(
+            (sum, l) => sum + (l.type === 'svg' ? l.rawSvg.length : 120),
+            200
+          ) + (state.present.customMask?.rawSvg.length ?? 0);
         if (approxChars > MAX_LOCALSTORAGE_CHARS) return;
         const serialized = JSON.stringify(state.present);
         if (serialized.length <= MAX_LOCALSTORAGE_CHARS) {
@@ -446,9 +471,86 @@ export function useFlagStore() {
   const selectLayer = useCallback((id: string | null) => dispatch({ type: 'SELECT_LAYER', id }), []);
 
   const updateDocMeta = useCallback(
-    (patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor'>>) =>
+    (patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor' | 'customMask'>>) =>
       dispatch({ type: 'UPDATE_DOC_META', patch }),
     []
+  );
+
+  const setCustomMask = useCallback(
+    (
+      rawSvgInput: string,
+      name = 'Custom SVG Mask',
+      source?: SvgSourceMeta,
+      overrideViewBox?: string
+    ) => {
+      const parsed = parseSvgAsMask(rawSvgInput, 'mask', overrideViewBox);
+      if (!parsed.ok) {
+        return { ok: false as const, error: parsed.error };
+      }
+      const sanitized = parseAndSanitizeSvg(rawSvgInput, 'mask_src', overrideViewBox);
+      if (!sanitized.ok) {
+        return { ok: false as const, error: sanitized.error };
+      }
+      const customMask: CustomFlagMask = {
+        name,
+        rawSvg: sanitized.sanitizedSvg,
+        viewBox: parsed.viewBox,
+        fit: state.present.customMask?.fit ?? 'meet',
+        aspectRatio: Math.max(0.2, Math.min(5, parsed.aspectRatio || 1)),
+        source,
+      };
+      dispatch({
+        type: 'UPDATE_DOC_META',
+        patch: { cut: 'custom-svg', customMask },
+      });
+      return { ok: true as const, customMask };
+    },
+    [state.present.customMask?.fit]
+  );
+
+  const updateCustomMask = useCallback(
+    (patch: Partial<CustomFlagMask>) => {
+      if (!state.present.customMask) return;
+      dispatch({
+        type: 'UPDATE_DOC_META',
+        patch: { customMask: { ...state.present.customMask, ...patch } },
+      });
+    },
+    [state.present.customMask]
+  );
+
+  const matchRatioToMask = useCallback(() => {
+    const mask = state.present.customMask;
+    if (!mask) return;
+    const ar = Math.max(0.2, Math.min(5, mask.aspectRatio || 1));
+    dispatch({
+      type: 'UPDATE_DOC_META',
+      patch: { ratioW: 2, ratioH: Number((2 * ar).toFixed(2)) },
+    });
+  }, [state.present.customMask]);
+
+  const promoteSvgLayerToMask = useCallback(
+    (layerId: string) => {
+      const layer = state.present.layers.find((l) => l.id === layerId);
+      if (!layer || layer.type !== 'svg') {
+        return { ok: false as const, error: 'Selected layer is not an SVG layer.' };
+      }
+      const parsed = parseSvgAsMask(layer.rawSvg, 'mask', layer.viewBox);
+      if (!parsed.ok) {
+        return { ok: false as const, error: parsed.error };
+      }
+      const customMask: CustomFlagMask = {
+        name: layer.name,
+        rawSvg: layer.rawSvg,
+        viewBox: parsed.viewBox,
+        fit: state.present.customMask?.fit ?? 'meet',
+        aspectRatio: Math.max(0.2, Math.min(5, parsed.aspectRatio || 1)),
+        source: layer.source,
+      };
+      dispatch({ type: 'PROMOTE_SVG_TO_MASK', layerId, customMask });
+      return { ok: true as const, customMask };
+    },
+    [state.present.layers, state.present.customMask?.fit]
   );
 
   const updateLayer = useCallback(
@@ -876,5 +978,9 @@ export function useFlagStore() {
     deleteSavedProject,
     addCustomRatio,
     deleteCustomRatio,
+    setCustomMask,
+    updateCustomMask,
+    matchRatioToMask,
+    promoteSvgLayerToMask,
   };
 }

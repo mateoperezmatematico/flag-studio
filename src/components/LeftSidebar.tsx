@@ -37,6 +37,7 @@ interface LeftSidebarProps {
   onOpenPasteSvg: () => void;
   onLoadPreset: (preset: FlagPreset) => void;
   onImportSvg: (rawSvg: string, name: string, source: SvgSourceMeta) => { ok: boolean; error?: string };
+  onUseSvgAsMask: (rawSvg: string, name: string, source: SvgSourceMeta) => { ok: boolean; error?: string };
   onSaveProject: () => void;
   onLoadProject: (doc: FlagDocument) => void;
   onDeleteProject: (id: string) => void;
@@ -114,7 +115,11 @@ export function LeftSidebar(props: LeftSidebarProps) {
         )}
 
         {activeTab === 'wikimedia' && (
-          <WikimediaPanel onImportSvg={props.onImportSvg} onNotify={props.onNotify} />
+          <WikimediaPanel
+            onImportSvg={props.onImportSvg}
+            onUseSvgAsMask={props.onUseSvgAsMask}
+            onNotify={props.onNotify}
+          />
         )}
 
         {activeTab === 'projects' && (

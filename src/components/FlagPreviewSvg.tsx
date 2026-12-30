@@ -1,6 +1,7 @@
-import { useId } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { FlagDocument } from '../types/flag';
 import { getFlagCutPath, getFlagDimensions } from '../utils/flagGeometry';
+import { parseSvgAsMask } from '../utils/svgProcessor';
 import { LayerRenderer } from './LayerRenderer';
 
 interface FlagPreviewSvgProps {
@@ -12,6 +13,33 @@ export function FlagPreviewSvg({ doc, className = 'w-full h-full' }: FlagPreview
   const uid = useId().replace(/:/g, '');
   const { width, height } = getFlagDimensions(doc.ratioW, doc.ratioH);
   const cutPath = getFlagCutPath(doc.cut, width, height);
+
+  const activeCustomMask = doc.cut === 'custom-svg' && doc.customMask ? doc.customMask : null;
+  const parsedMask = useMemo(() => {
+    if (!activeCustomMask) return null;
+    const res = parseSvgAsMask(activeCustomMask.rawSvg, `${uid}_mask`, activeCustomMask.viewBox);
+    return res.ok ? res : null;
+  }, [activeCustomMask, uid]);
+
+  const [maskBlobUrl, setMaskBlobUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!parsedMask || !parsedMask.isLarge) {
+      setMaskBlobUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(
+      new Blob([parsedMask.maskSvg], { type: 'image/svg+xml;charset=utf-8' })
+    );
+    setMaskBlobUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [parsedMask]);
+
+  const maskPar =
+    activeCustomMask?.fit === 'none'
+      ? 'none'
+      : activeCustomMask?.fit === 'slice'
+        ? 'xMidYMid slice'
+        : 'xMidYMid meet';
 
   const cantonDiv = doc.layers.find((l) => l.type === 'division' && l.kind === 'canton');
   const cantonW =
@@ -25,11 +53,48 @@ export function FlagPreviewSvg({ doc, className = 'w-full h-full' }: FlagPreview
         <clipPath id={`${uid}-cut`}>
           <path d={cutPath} />
         </clipPath>
+        {parsedMask && (
+          <mask
+            id={`${uid}-mask`}
+            maskUnits="userSpaceOnUse"
+            x={0}
+            y={0}
+            width={width}
+            height={height}
+            style={{ maskType: 'luminance' }}
+          >
+            {parsedMask.isLarge ? (
+              maskBlobUrl && (
+                <image
+                  href={maskBlobUrl}
+                  x={0}
+                  y={0}
+                  width={width}
+                  height={height}
+                  preserveAspectRatio={maskPar}
+                />
+              )
+            ) : (
+              <svg
+                x={0}
+                y={0}
+                width={width}
+                height={height}
+                viewBox={parsedMask.viewBox}
+                preserveAspectRatio={maskPar}
+                dangerouslySetInnerHTML={{ __html: parsedMask.innerMarkup }}
+              />
+            )}
+          </mask>
+        )}
         <clipPath id={`${uid}-canton-clip`}>
           <rect x={0} y={0} width={cantonW} height={cantonH} />
         </clipPath>
       </defs>
-      <g clipPath={`url(#${uid}-cut)`}>
+      <g
+        clipPath={parsedMask ? undefined : `url(#${uid}-cut)`}
+        mask={parsedMask ? `url(#${uid}-mask)` : undefined}
+      >
         <rect x={0} y={0} width={width} height={height} fill={doc.backgroundColor} />
         {doc.layers.map((layer) => (
           <LayerRenderer

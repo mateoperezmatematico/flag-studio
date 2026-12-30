@@ -15,7 +15,8 @@ export interface WikimediaItem {
 export interface WikimediaCategory {
   id: string;
   label: string;
-  titles: string[];
+  titles?: string[];
+  searchQuery?: string;
 }
 
 export const WIKIMEDIA_CATEGORIES: WikimediaCategory[] = [
@@ -104,6 +105,11 @@ export const WIKIMEDIA_CATEGORIES: WikimediaCategory[] = [
       'File:Compass_rose_en.svg',
       'File:Laurel_wreath_heraldry.svg',
     ],
+  },
+  {
+    id: 'country-maps',
+    label: 'Country Maps',
+    searchQuery: 'blank map silhouette',
   },
   {
     id: 'historical-flags',
@@ -212,6 +218,9 @@ export async function searchWikimediaSvgs(query: string): Promise<WikimediaItem[
 
 export async function fetchWikimediaCurated(categoryId: string): Promise<WikimediaItem[]> {
   const cat = WIKIMEDIA_CATEGORIES.find((c) => c.id === categoryId) ?? WIKIMEDIA_CATEGORIES[0];
+  if (cat.searchQuery) {
+    return searchWikimediaSvgs(cat.searchQuery);
+  }
   const cacheKey = `cat:${cat.id}`;
   if (queryCache.has(cacheKey)) return queryCache.get(cacheKey)!;
 
@@ -219,7 +228,7 @@ export async function fetchWikimediaCurated(categoryId: string): Promise<Wikimed
     action: 'query',
     format: 'json',
     origin: '*',
-    titles: cat.titles.join('|'),
+    titles: (cat.titles || []).join('|'),
     prop: 'imageinfo',
     iiprop: 'url|mime|size|extmetadata',
     iiurlwidth: '220',

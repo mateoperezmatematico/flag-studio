@@ -20,6 +20,7 @@ export default function App() {
   const [leftTab, setLeftTab] = useState<LeftTab>('presets');
   const [guideStyle, setGuideStyle] = useState<GuideStyle>('none');
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
+  const [pasteModalMode, setPasteModalMode] = useState<'layer' | 'mask'>('layer');
   const [editingSvgLayerId, setEditingSvgLayerId] = useState<string | null>(null);
   const [waveOpen, setWaveOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -155,6 +156,12 @@ export default function App() {
         onCycleGuides={cycleGuides}
         onOpenPasteSvg={() => {
           setEditingSvgLayerId(null);
+          setPasteModalMode('layer');
+          setPasteModalOpen(true);
+        }}
+        onOpenMaskModal={() => {
+          setEditingSvgLayerId(null);
+          setPasteModalMode('mask');
           setPasteModalOpen(true);
         }}
         onOpenWavePreview={() => setWaveOpen(true)}
@@ -183,6 +190,7 @@ export default function App() {
           onAddText={() => store.addTextLayer()}
           onOpenPasteSvg={() => {
             setEditingSvgLayerId(null);
+            setPasteModalMode('layer');
             setPasteModalOpen(true);
           }}
           onLoadPreset={(preset) => {
@@ -190,6 +198,7 @@ export default function App() {
             notify(`Loaded "${preset.name}" preset.`);
           }}
           onImportSvg={(rawSvg, name, source) => store.addSvgLayer(rawSvg, name, source)}
+          onUseSvgAsMask={(rawSvg, name, source) => store.setCustomMask(rawSvg, name, source)}
           onSaveProject={store.saveProject}
           onLoadProject={(doc) => {
             store.loadDocument(doc);
@@ -212,6 +221,7 @@ export default function App() {
           onDelete={store.deleteLayer}
           onOpenEditSvg={(id) => {
             setEditingSvgLayerId(id);
+            setPasteModalMode('layer');
             setPasteModalOpen(true);
           }}
           onDropSvgFile={(svgText, fileName) => {
@@ -230,6 +240,21 @@ export default function App() {
           selectedLayer={store.selectedLayer}
           guideStyle={guideStyle}
           onUpdateDocMeta={store.updateDocMeta}
+          onUpdateCustomMask={store.updateCustomMask}
+          onMatchRatioToMask={() => {
+            store.matchRatioToMask();
+            notify('Matched flag aspect ratio to custom SVG mask.');
+          }}
+          onOpenMaskModal={() => {
+            setEditingSvgLayerId(null);
+            setPasteModalMode('mask');
+            setPasteModalOpen(true);
+          }}
+          onPromoteSvgToMask={(layerId) => {
+            const res = store.promoteSvgLayerToMask(layerId);
+            if (res.ok) notify(`Applied "${res.customMask.name}" as flag mask!`);
+            else notify(res.error, 'error');
+          }}
           onAddCustomRatio={(w, h, note) => {
             const ok = store.addCustomRatio(w, h, note);
             if (ok) notify(`Saved custom ratio ${w}:${h}.`);
@@ -241,6 +266,7 @@ export default function App() {
           onSetGuideStyle={setGuideStyle}
           onOpenEditSvgModal={(id) => {
             setEditingSvgLayerId(id);
+            setPasteModalMode('layer');
             setPasteModalOpen(true);
           }}
         />
@@ -249,10 +275,13 @@ export default function App() {
       {/* Modals */}
       {pasteModalOpen && (
         <PasteSvgModal
+          mode={pasteModalMode}
           editingLayer={editingSvgLayer}
+          initialMask={store.doc.customMask}
           onClose={() => {
             setPasteModalOpen(false);
             setEditingSvgLayerId(null);
+            setPasteModalMode('layer');
           }}
           onAddSvgLayer={(raw, name, source, vb) => {
             const res = store.addSvgLayer(raw, name, source, vb);
@@ -262,6 +291,11 @@ export default function App() {
           onImportAsProject={(raw, name, vb) => {
             const res = store.importSvgAsFlagProject(raw, name, vb);
             if (res.ok) notify(`Imported "${name}" as flag canvas.`);
+            return res;
+          }}
+          onUseAsMask={(raw, name, source, vb) => {
+            const res = store.setCustomMask(raw, name, source, vb);
+            if (res.ok) notify(`Applied "${name}" as flag shape mask!`);
             return res;
           }}
           onUpdateExistingLayer={(id, patch) => {

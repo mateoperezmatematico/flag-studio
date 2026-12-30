@@ -30,6 +30,7 @@ interface TopBarProps {
   onDeleteCustomRatio: (id: string) => void;
   onCycleGuides: () => void;
   onOpenPasteSvg: () => void;
+  onOpenMaskModal: () => void;
   onOpenWavePreview: () => void;
   onOpenExport: () => void;
   onResetBlank: () => void;
@@ -48,6 +49,7 @@ export function TopBar({
   onDeleteCustomRatio,
   onCycleGuides,
   onOpenPasteSvg,
+  onOpenMaskModal,
   onOpenWavePreview,
   onOpenExport,
   onResetBlank,
@@ -336,7 +338,14 @@ export function TopBar({
           <select
             aria-label="Flag Cut"
             value={doc.cut}
-            onChange={(e) => onUpdateMeta({ cut: e.target.value as FlagCut })}
+            onChange={(e) => {
+              const nextCut = e.target.value as FlagCut;
+              if (nextCut === 'custom-svg' && !doc.customMask) {
+                onOpenMaskModal();
+                return;
+              }
+              onUpdateMeta({ cut: nextCut });
+            }}
             className="bg-transparent text-slate-100 font-medium outline-none cursor-pointer"
           >
             {FLAG_CUTS.map((c) => (

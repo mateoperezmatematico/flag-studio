@@ -368,6 +368,88 @@ export function applySvgColorMap(
   return out;
 }
 
+export interface ParsedSvgMaskResult {
+  ok: true;
+  maskSvg: string;
+  innerMarkup: string;
+  viewBox: string;
+  aspectRatio: number;
+  elementCount: number;
+  isLarge: boolean;
+}
+
+const MASK_CACHE_LIMIT = 20;
+const maskCache = new Map<string, ParsedSvgMaskResult | ParsedSvgError>();
+
+function setMaskCache(key: string, value: ParsedSvgMaskResult | ParsedSvgError): void {
+  if (maskCache.size >= MASK_CACHE_LIMIT) {
+    const oldestKey = maskCache.keys().next().value;
+    if (oldestKey !== undefined) maskCache.delete(oldestKey);
+  }
+  maskCache.set(key, value);
+}
+
+/**
+ * Parses and converts any SVG into a pure-white (#FFFFFF) luminance mask silhouette
+ * suitable for `<mask>` clipping (preserving `none`, `transparent`, `opacity="0"`,
+ * `display="none"`, and `<g transform>` structure).
+ */
+export function parseSvgAsMask(
+  input: string,
+  idPrefix = 'mask',
+  overrideViewBox?: string
+): ParsedSvgMaskResult | ParsedSvgError {
+  const cacheKey = `${idPrefix}\0${overrideViewBox || ''}\0${input}`;
+  const cached = maskCache.get(cacheKey);
+  if (cached) {
+    maskCache.delete(cacheKey);
+    maskCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const parsed = parseAndSanitizeSvg(input, idPrefix, overrideViewBox);
+  if (!parsed.ok) {
+    setMaskCache(cacheKey, parsed);
+    return parsed;
+  }
+
+  const toWhite = (val: string): string | null => {
+    const trimmed = val.trim().toLowerCase();
+    if (!trimmed || trimmed === 'none' || trimmed === 'transparent') return null;
+    return '#FFFFFF';
+  };
+
+  let whiteInner = parsed.innerMarkup.replace(
+    /(fill|stroke|stop-color)\s*=\s*(["'])([^"']+)\2/gi,
+    (full, prop, quote, val) => {
+      const next = toWhite(val);
+      return next ? `${prop}=${quote}${next}${quote}` : full;
+    }
+  );
+  whiteInner = whiteInner.replace(
+    /(fill|stroke|stop-color)\s*:\s*([^;}"']+)/gi,
+    (full, prop, val) => {
+      const next = toWhite(val);
+      return next ? `${prop}:${next}` : full;
+    }
+  );
+
+  // Set fill="#FFFFFF" on the root <svg> so elements without an explicit fill
+  // (which default to black in SVG) render opaque white inside the luminance mask.
+  const maskSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${parsed.viewBox}" fill="#FFFFFF">${whiteInner}</svg>`;
+  const result: ParsedSvgMaskResult = {
+    ok: true,
+    maskSvg,
+    innerMarkup: `<g fill="#FFFFFF">${whiteInner}</g>`,
+    viewBox: parsed.viewBox,
+    aspectRatio: parsed.aspectRatio,
+    elementCount: parsed.elementCount,
+    isLarge: parsed.isLarge,
+  };
+  setMaskCache(cacheKey, result);
+  return result;
+}
+
 export function svgToDataUri(svgString: string): string {
   const bytes = new TextEncoder().encode(svgString);
   const chunkSize = 0x8000;

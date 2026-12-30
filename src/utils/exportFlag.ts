@@ -1,6 +1,6 @@
 import type { FlagDocument, SvgSourceMeta } from '../types/flag';
 import { getChargeById } from '../data/charges';
-import { applySvgColorMap, parseAndSanitizeSvg, svgToDataUri } from './svgProcessor';
+import { applySvgColorMap, parseAndSanitizeSvg, parseSvgAsMask, svgToDataUri } from './svgProcessor';
 import {
   buildDivisionSvg,
   buildShapeSvg,
@@ -126,13 +126,31 @@ export function buildStandaloneSvg(
     })
     .join('\n  ');
 
+  const activeCustomMask = doc.cut === 'custom-svg' && doc.customMask ? doc.customMask : null;
+  const parsedMask = activeCustomMask
+    ? parseSvgAsMask(activeCustomMask.rawSvg, 'exp_mask', activeCustomMask.viewBox)
+    : null;
+  const validMask = parsedMask && parsedMask.ok ? parsedMask : null;
+  const maskPar =
+    activeCustomMask?.fit === 'none'
+      ? 'none'
+      : activeCustomMask?.fit === 'slice'
+        ? 'xMidYMid slice'
+        : 'xMidYMid meet';
+  const maskDef = validMask
+    ? opts?.embedLargeAsDataUri && validMask.isLarge
+      ? `    <mask id="flag-cut-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${canvasW}" height="${canvasH}" style="mask-type:luminance"><image href="${svgToDataUri(validMask.maskSvg)}" x="0" y="0" width="${canvasW}" height="${canvasH}" preserveAspectRatio="${maskPar}" /></mask>`
+      : `    <mask id="flag-cut-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${canvasW}" height="${canvasH}" style="mask-type:luminance"><svg x="0" y="0" width="${canvasW}" height="${canvasH}" viewBox="${escapeXml(validMask.viewBox)}" preserveAspectRatio="${maskPar}">${validMask.innerMarkup}</svg></mask>`
+    : '';
+
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="${viewBoxStr}">`,
     `  <defs>`,
     `    <clipPath id="flag-cut-clip"><path d="${cutPath}" /></clipPath>`,
+    ...(maskDef ? [maskDef] : []),
     `    <clipPath id="flag-canton-clip"><rect x="0" y="0" width="${cantonW.toFixed(2)}" height="${cantonH.toFixed(2)}" /></clipPath>`,
     `  </defs>`,
-    `  <g clip-path="url(#flag-cut-clip)">`,
+    `  <g ${validMask ? 'mask="url(#flag-cut-mask)"' : 'clip-path="url(#flag-cut-clip)"'}>`,
     `    <rect x="0" y="0" width="${canvasW}" height="${canvasH}" fill="${doc.backgroundColor}" />`,
     `    ${layersMarkup}`,
     `  </g>`,
@@ -259,6 +277,11 @@ export function downloadTextFile(filename: string, content: string, mime = 'text
 export function getWikimediaAttributions(doc: FlagDocument): SvgSourceMeta[] {
   const seen = new Set<string>();
   const list: SvgSourceMeta[] = [];
+  if (doc.customMask?.source?.provider === 'wikimedia') {
+    const key = doc.customMask.source.pageUrl || doc.customMask.source.title || 'custom-mask';
+    seen.add(key);
+    list.push(doc.customMask.source);
+  }
   for (const layer of doc.layers) {
     if (layer.type === 'svg' && layer.source?.provider === 'wikimedia') {
       const key = layer.source.pageUrl || layer.source.title || layer.id;

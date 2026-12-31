@@ -15,9 +15,12 @@ import {
 } from 'lucide-react';
 import type { FlagDocument, FlagLayer, GuideStyle, LayerAlignTarget, PositionedLayer } from '../types/flag';
 import {
+  buildAllClipRegionDefs,
+  buildCutEffectFilterMarkup,
   getFlagCutPath,
   getFlagDimensions,
   getLayerBox,
+  getMaskContentTransform,
   getRotatedLayerBounds,
   isPositionedLayer,
 } from '../utils/flagGeometry';
@@ -27,8 +30,10 @@ import { LayerRenderer } from './LayerRenderer';
 interface FlagCanvasProps {
   doc: FlagDocument;
   selectedLayer: FlagLayer | null;
+  selectedLayerIds: string[];
   guideStyle: GuideStyle;
   onSelectLayer: (id: string | null) => void;
+  onToggleSelectLayer: (id: string) => void;
   onUpdateLayer: (id: string, patch: Partial<FlagLayer>, recordHistory?: boolean) => void;
   onCommitSnapshot: (snapshot: FlagDocument) => void;
   onAlignLayer: (id: string, align: LayerAlignTarget) => void;
@@ -47,6 +52,7 @@ type DragMode =
       startClientY: number;
       origX: number;
       origY: number;
+      origPositions: Record<string, { x: number; y: number }>;
       snapshot: FlagDocument;
     }
   | {
@@ -82,8 +88,10 @@ type DragMode =
 export function FlagCanvas({
   doc,
   selectedLayer,
+  selectedLayerIds,
   guideStyle,
   onSelectLayer,
+  onToggleSelectLayer,
   onUpdateLayer,
   onCommitSnapshot,
   onAlignLayer,
@@ -270,11 +278,27 @@ export function FlagCanvas({
           }
         }
         setSnapGuides({ x: gx, y: gy });
-        onUpdateLayer(
-          drag.layerId,
-          { x: Number((cx / canvasW).toFixed(6)), y: Number((cy / canvasH).toFixed(6)) },
-          false
-        );
+        const dxNorm = cx / canvasW - drag.origX;
+        const dyNorm = cy / canvasH - drag.origY;
+        const entries = Object.entries(drag.origPositions);
+        if (entries.length <= 1) {
+          onUpdateLayer(
+            drag.layerId,
+            { x: Number((cx / canvasW).toFixed(6)), y: Number((cy / canvasH).toFixed(6)) },
+            false
+          );
+        } else {
+          for (const [id, origPos] of entries) {
+            onUpdateLayer(
+              id,
+              {
+                x: Number((origPos.x + dxNorm).toFixed(6)),
+                y: Number((origPos.y + dyNorm).toFixed(6)),
+              },
+              false
+            );
+          }
+        }
       } else if (drag.kind === 'resize') {
         const theta = ((drag.origRot || 0) * Math.PI) / 180;
         const cos = Math.cos(theta);
@@ -460,8 +484,26 @@ export function FlagCanvas({
   const handleLayerPointerDown = (e: React.PointerEvent<SVGGElement>, layer: FlagLayer) => {
     if (spacePressed || e.button === 1) return;
     e.stopPropagation();
-    onSelectLayer(layer.id);
+    if (e.shiftKey) {
+      onToggleSelectLayer(layer.id);
+      return;
+    }
+    const alreadyInMulti = selectedLayerIds.includes(layer.id) && selectedLayerIds.length > 1;
+    let moveIds = alreadyInMulti ? selectedLayerIds : [layer.id];
+    if (!alreadyInMulti) {
+      onSelectLayer(layer.id);
+      if (layer.groupId) {
+        moveIds = doc.layers.filter((l) => l.groupId === layer.groupId).map((l) => l.id);
+      }
+    }
     if (layer.locked || !isPositionedLayer(layer)) return;
+    const origPositions: Record<string, { x: number; y: number }> = {};
+    for (const id of moveIds) {
+      const target = doc.layers.find((l) => l.id === id);
+      if (target && isPositionedLayer(target) && !target.locked) {
+        origPositions[id] = { x: target.x, y: target.y };
+      }
+    }
     setDrag({
       kind: 'move',
       layerId: layer.id,
@@ -469,6 +511,7 @@ export function FlagCanvas({
       startClientY: e.clientY,
       origX: layer.x,
       origY: layer.y,
+      origPositions,
       snapshot: doc,
     });
   };
@@ -539,6 +582,40 @@ export function FlagCanvas({
   const selPositioned =
     selectedLayer && selectedLayer.visible && isPositionedLayer(selectedLayer) ? selectedLayer : null;
   const selBox = selPositioned ? getLayerBox(selPositioned, canvasW, canvasH) : null;
+
+  const clipRegionDefs = useMemo(
+    () => buildAllClipRegionDefs('studio', canvasW, canvasH, cantonW, cantonH),
+    [canvasW, canvasH, cantonW, cantonH]
+  );
+
+  const filterMarkup = buildCutEffectFilterMarkup(
+    'studio-cut-fx',
+    doc.cutOutlineColor,
+    doc.cutOutlineWidth ?? 0,
+    Boolean(doc.cutShadow)
+  );
+  const maskContentTransform = getMaskContentTransform(activeCustomMask, canvasW, canvasH);
+
+  const multiSelectBounds = useMemo(() => {
+    if (selectedLayerIds.length <= 1) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let count = 0;
+    for (const id of selectedLayerIds) {
+      const l = doc.layers.find((item) => item.id === id);
+      if (!l || !l.visible || !isPositionedLayer(l)) continue;
+      const b = getRotatedLayerBounds(l, canvasW, canvasH);
+      minX = Math.min(minX, b.cx - b.effW / 2);
+      maxX = Math.max(maxX, b.cx + b.effW / 2);
+      minY = Math.min(minY, b.cy - b.effH / 2);
+      maxY = Math.max(maxY, b.cy + b.effH / 2);
+      count += 1;
+    }
+    if (count <= 1) return null;
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  }, [selectedLayerIds, doc.layers, canvasW, canvasH]);
 
   return (
     <main
@@ -632,15 +709,16 @@ export function FlagCanvas({
                 )}
               </mask>
             )}
-            <clipPath id="studio-canton-clip">
-              <rect x={0} y={0} width={cantonW} height={cantonH} />
-            </clipPath>
+            <g dangerouslySetInnerHTML={{ __html: clipRegionDefs }} />
+            {filterMarkup && <g dangerouslySetInnerHTML={{ __html: filterMarkup }} />}
           </defs>
 
+          <g filter={filterMarkup ? 'url(#studio-cut-fx)' : undefined}>
           <g
             clipPath={parsedMask ? undefined : 'url(#studio-cut-clip)'}
             mask={parsedMask ? 'url(#studio-cut-mask)' : undefined}
           >
+            <g transform={maskContentTransform}>
             <rect
               x={0}
               y={0}
@@ -666,6 +744,8 @@ export function FlagCanvas({
                 onPointerDown={handleLayerPointerDown}
               />
             ))}
+            </g>
+          </g>
           </g>
 
           {/* Flag Cut Outline (hidden for custom SVG masks) */}
@@ -729,6 +809,21 @@ export function FlagCanvas({
               y2={snapGuides.y}
               stroke="#38BDF8"
               strokeWidth={2.5 / zoom}
+              pointerEvents="none"
+            />
+          )}
+
+          {/* Combined Multi-Select / Group Bounding Box */}
+          {multiSelectBounds && (
+            <rect
+              x={multiSelectBounds.x}
+              y={multiSelectBounds.y}
+              width={multiSelectBounds.w}
+              height={multiSelectBounds.h}
+              fill="none"
+              stroke="#E5A93C"
+              strokeWidth={1.6 / zoom}
+              strokeDasharray={`${5 / zoom} ${4 / zoom}`}
               pointerEvents="none"
             />
           )}

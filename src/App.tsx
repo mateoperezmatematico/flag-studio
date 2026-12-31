@@ -99,10 +99,14 @@ export default function App() {
         if (e.key === 'ArrowRight') dx = step;
         if (e.key === 'ArrowUp') dy = -step;
         if (e.key === 'ArrowDown') dy = step;
-        store.updateLayer(store.selectedLayer.id, {
-          x: Number((store.selectedLayer.x + dx).toFixed(4)),
-          y: Number((store.selectedLayer.y + dy).toFixed(4)),
-        });
+        if (store.selectedLayerIds.length > 1) {
+          store.moveLayersDelta(store.selectedLayerIds, dx, dy);
+        } else {
+          store.updateLayer(store.selectedLayer.id, {
+            x: Number((store.selectedLayer.x + dx).toFixed(4)),
+            y: Number((store.selectedLayer.y + dy).toFixed(4)),
+          });
+        }
       }
     };
 
@@ -175,8 +179,18 @@ export default function App() {
           onChangeTab={setLeftTab}
           doc={store.doc}
           selectedLayerId={store.selectedLayerId}
+          selectedLayerIds={store.selectedLayerIds}
           savedProjects={store.savedProjects}
           onSelectLayer={store.selectLayer}
+          onToggleSelectLayer={store.toggleSelectLayer}
+          onGroupSelected={() => {
+            store.groupSelectedLayers();
+            notify(`Grouped ${store.selectedLayerIds.length} layers.`);
+          }}
+          onUngroupSelected={() => {
+            store.ungroupSelectedLayers();
+            notify('Ungrouped layers.');
+          }}
           onUpdateLayer={store.updateLayer}
           onDeleteLayer={store.deleteLayer}
           onDuplicateLayer={store.duplicateLayer}
@@ -186,6 +200,7 @@ export default function App() {
           onSetBaseDivision={store.setBaseDivision}
           onAddShape={store.addShapeLayer}
           onAddShield={store.addShieldLayer}
+          onAddPattern={() => store.addPatternLayer('star-circle')}
           onAddCharge={store.addChargeLayer}
           onAddText={() => store.addTextLayer()}
           onOpenPasteSvg={() => {
@@ -197,6 +212,7 @@ export default function App() {
             store.loadPreset(preset);
             notify(`Loaded "${preset.name}" preset.`);
           }}
+          onLoadBaseFlag={(rawSvg, name, source) => store.loadWikimediaFlagAsBase(rawSvg, name, source)}
           onImportSvg={(rawSvg, name, source) => store.addSvgLayer(rawSvg, name, source)}
           onUseSvgAsMask={(rawSvg, name, source) => store.setCustomMask(rawSvg, name, source)}
           onSaveProject={store.saveProject}
@@ -211,8 +227,10 @@ export default function App() {
         <FlagCanvas
           doc={store.doc}
           selectedLayer={store.selectedLayer}
+          selectedLayerIds={store.selectedLayerIds}
           guideStyle={guideStyle}
           onSelectLayer={store.selectLayer}
+          onToggleSelectLayer={store.toggleSelectLayer}
           onUpdateLayer={store.updateLayer}
           onCommitSnapshot={store.commitSnapshot}
           onAlignLayer={store.alignLayer}

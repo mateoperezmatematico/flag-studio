@@ -1,8 +1,12 @@
 import type {
+  BaseLayer,
+  ClipRegion,
+  CustomFlagMask,
   DivisionLayer,
   FlagCut,
   FlagDocument,
   FlagLayer,
+  PatternLayer,
   PositionedLayer,
   ShapeLayer,
   ShieldLayer,
@@ -290,6 +294,80 @@ export function buildDivisionSvg(layer: DivisionLayer, w: number, h: number): st
       return inner + frame;
     }
 
+    case 'serrated': {
+      const teeth = Math.max(3, Math.min(24, Math.round(layer.rayCount || 9)));
+      const baseW = w * Math.max(0.12, Math.min(0.65, layer.chevronDepth || 0.3));
+      const tipW = baseW + w * Math.max(0.05, Math.min(0.25, layer.crossThickness || 0.12));
+      const step = h / teeth;
+      const pts: string[] = [`0,0`, `${baseW.toFixed(2)},0`];
+      for (let i = 0; i < teeth; i++) {
+        pts.push(`${tipW.toFixed(2)},${(i * step + step * 0.5).toFixed(2)}`);
+        pts.push(`${baseW.toFixed(2)},${((i + 1) * step).toFixed(2)}`);
+      }
+      pts.push(`0,${h}`);
+      const bg = c1 === 'transparent' ? '' : `<rect x="0" y="0" width="${w}" height="${h}" fill="${c1}" />`;
+      return `${bg}<polygon points="${pts.join(' ')}" fill="${c0}" />`;
+    }
+
+    case 'wavy-stripes': {
+      const count = Math.max(2, c.length);
+      const waves = Math.max(1, Math.min(12, Math.round(layer.rayCount || 4)));
+      const amp = h * Math.max(0.015, Math.min(0.12, (layer.crossThickness || 0.18) * 0.25));
+      const bandH = h / count;
+      const halfWave = w / (waves * 2);
+
+      const waveLine = (y: number, dir: 1 | -1) => {
+        const segs: string[] = [];
+        for (let i = 0; i < waves * 2; i++) {
+          const x1 = dir === 1 ? i * halfWave : w - i * halfWave;
+          const x2 = dir === 1 ? (i + 1) * halfWave : w - (i + 1) * halfWave;
+          const cx = (x1 + x2) / 2;
+          const cy = y + (i % 2 === 0 ? -amp : amp) * 1.45;
+          segs.push(`Q ${cx.toFixed(2)} ${cy.toFixed(2)} ${x2.toFixed(2)} ${y.toFixed(2)}`);
+        }
+        return segs.join(' ');
+      };
+
+      return c
+        .map((color, idx) => {
+          if (color === 'transparent') return '';
+          const yTop = idx * bandH;
+          const yBot = (idx + 1) * bandH + (idx === count - 1 ? 0 : 0.8);
+          const d =
+            idx === 0
+              ? `M 0 0 H ${w} V ${yBot.toFixed(2)} ${waveLine(yBot, -1)} Z`
+              : idx === count - 1
+                ? `M 0 ${yTop.toFixed(2)} ${waveLine(yTop, 1)} V ${h} H 0 Z`
+                : `M 0 ${yTop.toFixed(2)} ${waveLine(yTop, 1)} V ${yBot.toFixed(2)} ${waveLine(yBot, -1)} Z`;
+          return `<path d="${d}" fill="${color}" />`;
+        })
+        .join('');
+    }
+
+    case 'seychelles-rays': {
+      const n = Math.max(2, c.length);
+      const ptsAt = (t: number): [number, number] => {
+        // Walk clockwise along top edge (t: 0..0.5) then down right edge (t: 0.5..1)
+        if (t <= 0.5) {
+          return [(t / 0.5) * w, 0];
+        }
+        return [w, ((t - 0.5) / 0.5) * h];
+      };
+      const cornerIdx = (tStart: number, tEnd: number) =>
+        tStart < 0.5 && tEnd > 0.5 ? ` ${w},0` : '';
+      return c
+        .map((color, idx) => {
+          if (color === 'transparent') return '';
+          const t0 = idx / n;
+          const t1 = (idx + 1) / n;
+          const [x0, y0] = ptsAt(t0);
+          const [x1, y1] = ptsAt(t1);
+          const corner = cornerIdx(t0, t1);
+          return `<polygon points="0,${h} ${x0.toFixed(2)},${y0.toFixed(2)}${corner} ${x1.toFixed(2)},${y1.toFixed(2)}" fill="${color}" />`;
+        })
+        .join('');
+    }
+
     default:
       return '';
   }
@@ -494,4 +572,149 @@ export function getPositionedTransformString(layer: PositionedLayer, canvasW: nu
 
 export function isPositionedLayer(layer: FlagLayer): layer is PositionedLayer {
   return layer.type !== 'division';
+}
+
+export function getEffectiveClipRegion(layer: BaseLayer): ClipRegion {
+  if (layer.clipRegion && layer.clipRegion !== 'none') return layer.clipRegion;
+  if (layer.clipToCanton) return 'canton';
+  return 'none';
+}
+
+export function buildAllClipRegionDefs(
+  idScope: string,
+  w: number,
+  h: number,
+  cantonW: number,
+  cantonH: number
+): string {
+  const hw = (w / 2).toFixed(2);
+  const hh = (h / 2).toFixed(2);
+  const cw = cantonW.toFixed(2);
+  const ch = cantonH.toFixed(2);
+  const defs: [Exclude<ClipRegion, 'none'>, string][] = [
+    ['canton', `<rect x="0" y="0" width="${cw}" height="${ch}" />`],
+    ['left-half', `<rect x="0" y="0" width="${hw}" height="${h}" />`],
+    ['right-half', `<rect x="${hw}" y="0" width="${hw}" height="${h}" />`],
+    ['top-half', `<rect x="0" y="0" width="${w}" height="${hh}" />`],
+    ['bottom-half', `<rect x="0" y="${hh}" width="${w}" height="${hh}" />`],
+    ['diag-tl', `<polygon points="0,0 ${w},0 0,${h}" />`],
+    ['diag-br', `<polygon points="${w},0 ${w},${h} 0,${h}" />`],
+    ['diag-tr', `<polygon points="0,0 ${w},0 ${w},${h}" />`],
+    ['diag-bl', `<polygon points="0,0 0,${h} ${w},${h}" />`],
+    ['q1', `<rect x="0" y="0" width="${hw}" height="${hh}" />`],
+    ['q2', `<rect x="${hw}" y="0" width="${hw}" height="${hh}" />`],
+    ['q3', `<rect x="0" y="${hh}" width="${hw}" height="${hh}" />`],
+    ['q4', `<rect x="${hw}" y="${hh}" width="${hw}" height="${hh}" />`],
+  ];
+  return defs
+    .map(([id, shape]) => `<clipPath id="${idScope}-clip-${id}">${shape}</clipPath>`)
+    .join('');
+}
+
+export function buildCutEffectFilterMarkup(
+  filterId: string,
+  outlineColor?: string,
+  outlineWidth = 0,
+  shadow = false
+): string {
+  const ow = Math.max(0, outlineWidth);
+  if (ow <= 0 && !shadow) return '';
+  const color = outlineColor || '#FFFFFF';
+
+  const parts: string[] = [];
+  if (ow > 0) {
+    parts.push(
+      `<feMorphology in="SourceAlpha" operator="dilate" radius="${ow.toFixed(1)}" result="dilated" />`,
+      `<feFlood flood-color="${color}" result="outlineColor" />`,
+      `<feComposite in="outlineColor" in2="dilated" operator="in" result="outline" />`
+    );
+  }
+  const baseForShadow = ow > 0 ? 'dilated' : 'SourceAlpha';
+  if (shadow) {
+    parts.push(
+      `<feGaussianBlur in="${baseForShadow}" stdDeviation="7" result="blur" />`,
+      `<feOffset in="blur" dx="0" dy="6" result="offsetBlur" />`,
+      `<feFlood flood-color="#000000" flood-opacity="0.45" result="shadowColor" />`,
+      `<feComposite in="shadowColor" in2="offsetBlur" operator="in" result="shadow" />`
+    );
+  }
+  const mergeNodes: string[] = [];
+  if (shadow) mergeNodes.push(`<feMergeNode in="shadow" />`);
+  if (ow > 0) mergeNodes.push(`<feMergeNode in="outline" />`);
+  mergeNodes.push(`<feMergeNode in="SourceGraphic" />`);
+  parts.push(`<feMerge>${mergeNodes.join('')}</feMerge>`);
+
+  return `<filter id="${filterId}" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">${parts.join('')}</filter>`;
+}
+
+export function getMaskContentTransform(
+  mask: CustomFlagMask | null | undefined,
+  canvasW: number,
+  canvasH: number
+): string | undefined {
+  if (!mask) return undefined;
+  const ox = (mask.offsetX ?? 0) * canvasW;
+  const oy = (mask.offsetY ?? 0) * canvasH;
+  const z = mask.zoom ?? 1;
+  if (Math.abs(ox) < 0.01 && Math.abs(oy) < 0.01 && Math.abs(z - 1) < 0.001) {
+    return undefined;
+  }
+  const cx = canvasW / 2;
+  const cy = canvasH / 2;
+  return `translate(${(cx + ox).toFixed(2)}, ${(cy + oy).toFixed(2)}) scale(${z.toFixed(3)}) translate(${(-cx).toFixed(2)}, ${(-cy).toFixed(2)})`;
+}
+
+export function buildPatternSvg(layer: PatternLayer, boxW: number, boxH: number): string {
+  const def = getChargeById(layer.chargeId);
+  if (!def) return '';
+  const unitMarkup = def.markup
+    .replaceAll('{FILL}', layer.fill)
+    .replaceAll('{FILL2}', layer.stroke || '#FFFFFF');
+  const wrappedUnit =
+    layer.strokeWidth > 0
+      ? `<g stroke="${layer.stroke}" stroke-width="${layer.strokeWidth}" stroke-linejoin="round">${unitMarkup}</g>`
+      : unitMarkup;
+
+  const items: string[] = [];
+
+  if (layer.patternKind === 'star-circle') {
+    const count = Math.max(2, Math.min(36, Math.round(layer.count || 12)));
+    const scaleFrac = Math.max(0.04, Math.min(0.45, layer.itemScale || 0.16));
+    const itemSize = Math.min(boxW, boxH) * scaleFrac;
+    const rx = Math.max(4, boxW / 2 - itemSize / 2);
+    const ry = Math.max(4, boxH / 2 - itemSize / 2);
+    for (let i = 0; i < count; i++) {
+      const deg = (i * 360) / count - 90;
+      const rad = (deg * Math.PI) / 180;
+      const cx = boxW / 2 + rx * Math.cos(rad);
+      const cy = boxH / 2 + ry * Math.sin(rad);
+      const rot = layer.rotateOutward ? deg + 90 : 0;
+      items.push(
+        `<g transform="translate(${cx.toFixed(2)}, ${cy.toFixed(2)}) rotate(${rot.toFixed(2)}) translate(${(-itemSize / 2).toFixed(2)}, ${(-itemSize / 2).toFixed(2)})"><svg width="${itemSize.toFixed(2)}" height="${itemSize.toFixed(2)}" viewBox="0 0 100 100">${wrappedUnit}</svg></g>`
+      );
+    }
+  } else {
+    const rows = Math.max(1, Math.min(12, Math.round(layer.rows || 5)));
+    const cols = Math.max(1, Math.min(16, Math.round(layer.cols || 6)));
+    const cellW = boxW / cols;
+    const cellH = boxH / rows;
+    const scaleFrac = Math.max(0.15, Math.min(1.1, layer.itemScale || 0.62));
+    const itemSize = Math.min(cellW, cellH) * scaleFrac;
+    const useStagger = layer.staggered || layer.patternKind === 'seme';
+
+    for (let r = 0; r < rows; r++) {
+      const isOdd = r % 2 === 1;
+      const actualCols = useStagger && isOdd ? Math.max(1, cols - 1) : cols;
+      const offsetX = useStagger && isOdd ? cellW * 0.5 : 0;
+      for (let c = 0; c < actualCols; c++) {
+        const cx = offsetX + (c + 0.5) * cellW;
+        const cy = (r + 0.5) * cellH;
+        items.push(
+          `<svg x="${(cx - itemSize / 2).toFixed(2)}" y="${(cy - itemSize / 2).toFixed(2)}" width="${itemSize.toFixed(2)}" height="${itemSize.toFixed(2)}" viewBox="0 0 100 100">${wrappedUnit}</svg>`
+        );
+      }
+    }
+  }
+
+  return items.join('');
 }

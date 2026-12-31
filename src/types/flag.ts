@@ -17,8 +17,27 @@ export interface CustomFlagMask {
   viewBox: string;
   fit: MaskFitMode;
   aspectRatio: number;
+  offsetX?: number; // -1..1 fraction of canvas width
+  offsetY?: number; // -1..1 fraction of canvas height
+  zoom?: number; // 0.3..4
   source?: SvgSourceMeta;
 }
+
+export type ClipRegion =
+  | 'none'
+  | 'canton'
+  | 'left-half'
+  | 'right-half'
+  | 'top-half'
+  | 'bottom-half'
+  | 'diag-tl'
+  | 'diag-br'
+  | 'diag-tr'
+  | 'diag-bl'
+  | 'q1'
+  | 'q2'
+  | 'q3'
+  | 'q4';
 
 export type BlendMode =
   | 'normal'
@@ -43,7 +62,10 @@ export type DivisionKind =
   | 'pall'
   | 'canton'
   | 'rays'
-  | 'border';
+  | 'border'
+  | 'serrated'
+  | 'wavy-stripes'
+  | 'seychelles-rays';
 
 export type ShieldStyle =
   | 'heater'
@@ -76,6 +98,8 @@ export interface BaseLayer {
   opacity: number;
   blendMode: BlendMode;
   clipToCanton?: boolean;
+  clipRegion?: ClipRegion;
+  groupId?: string;
 }
 
 export interface PositionedTransform {
@@ -174,13 +198,29 @@ export interface TextLayer extends BaseLayer, PositionedTransform {
   arcRadius: number;
 }
 
+export interface PatternLayer extends BaseLayer, PositionedTransform {
+  type: 'pattern';
+  patternKind: 'star-circle' | 'star-grid' | 'seme';
+  chargeId: string;
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  count: number;
+  rows: number;
+  cols: number;
+  staggered: boolean;
+  itemScale: number;
+  rotateOutward: boolean;
+}
+
 export type FlagLayer =
   | DivisionLayer
   | ShapeLayer
   | ChargeLayer
   | ShieldLayer
   | SvgLayer
-  | TextLayer;
+  | TextLayer
+  | PatternLayer;
 
 export type PositionedLayer = Exclude<FlagLayer, DivisionLayer>;
 
@@ -191,6 +231,9 @@ export interface FlagDocument {
   ratioH: number;
   cut: FlagCut;
   customMask?: CustomFlagMask;
+  cutOutlineColor?: string;
+  cutOutlineWidth?: number;
+  cutShadow?: boolean;
   backgroundColor: string;
   layers: FlagLayer[];
   updatedAt: number;

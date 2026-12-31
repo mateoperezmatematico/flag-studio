@@ -21,8 +21,12 @@ interface LeftSidebarProps {
   onChangeTab: (tab: LeftTab) => void;
   doc: FlagDocument;
   selectedLayerId: string | null;
+  selectedLayerIds: string[];
   savedProjects: FlagDocument[];
   onSelectLayer: (id: string) => void;
+  onToggleSelectLayer: (id: string) => void;
+  onGroupSelected: () => void;
+  onUngroupSelected: () => void;
   onUpdateLayer: (id: string, patch: Partial<FlagLayer>) => void;
   onDeleteLayer: (id: string) => void;
   onDuplicateLayer: (id: string) => void;
@@ -32,10 +36,12 @@ interface LeftSidebarProps {
   onSetBaseDivision: (kind: DivisionKind, colors: string[]) => void;
   onAddShape: (shape: ShapeLayer['shape']) => void;
   onAddShield: (opts?: Partial<ShieldLayer>) => void;
+  onAddPattern: () => void;
   onAddCharge: (chargeId: string, name: string, fill?: string) => void;
   onAddText: () => void;
   onOpenPasteSvg: () => void;
   onLoadPreset: (preset: FlagPreset) => void;
+  onLoadBaseFlag: (rawSvg: string, name: string, source: SvgSourceMeta) => { ok: boolean; error?: string };
   onImportSvg: (rawSvg: string, name: string, source: SvgSourceMeta) => { ok: boolean; error?: string };
   onUseSvgAsMask: (rawSvg: string, name: string, source: SvgSourceMeta) => { ok: boolean; error?: string };
   onSaveProject: () => void;
@@ -86,7 +92,11 @@ export function LeftSidebar(props: LeftSidebarProps) {
           <LayersPanel
             layers={props.doc.layers}
             selectedLayerId={props.selectedLayerId}
+            selectedLayerIds={props.selectedLayerIds}
             onSelect={props.onSelectLayer}
+            onToggleSelect={props.onToggleSelectLayer}
+            onGroupSelected={props.onGroupSelected}
+            onUngroupSelected={props.onUngroupSelected}
             onUpdate={props.onUpdateLayer}
             onDelete={props.onDeleteLayer}
             onDuplicate={props.onDuplicateLayer}
@@ -95,6 +105,7 @@ export function LeftSidebar(props: LeftSidebarProps) {
             onAddDivision={props.onAddDivision}
             onAddShape={props.onAddShape}
             onAddShield={() => props.onAddShield()}
+            onAddPattern={props.onAddPattern}
             onAddText={props.onAddText}
             onOpenPasteSvg={props.onOpenPasteSvg}
           />
@@ -116,6 +127,7 @@ export function LeftSidebar(props: LeftSidebarProps) {
 
         {activeTab === 'wikimedia' && (
           <WikimediaPanel
+            onLoadBaseFlag={props.onLoadBaseFlag}
             onImportSvg={props.onImportSvg}
             onUseSvgAsMask={props.onUseSvgAsMask}
             onNotify={props.onNotify}

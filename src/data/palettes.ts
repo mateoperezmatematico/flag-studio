@@ -1,4 +1,4 @@
-import type { DivisionKind, FlagCut } from '../types/flag';
+import type { ClipRegion, DivisionKind, FlagCut } from '../types/flag';
 
 export interface TinctureSwatch {
   name: string;
@@ -102,4 +102,28 @@ export const DIVISION_OPTIONS: { kind: DivisionKind; label: string; defaultColor
   { kind: 'canton', label: 'Canton Field', defaultColors: ['#FFFFFF', '#003580'] },
   { kind: 'rays', label: 'Sunburst Rays', defaultColors: ['#FFFFFF', '#BC002D'] },
   { kind: 'border', label: 'Bordure Frame', defaultColors: ['#007A33', '#FACC15'] },
+  { kind: 'serrated', label: 'Serrated Hoist', defaultColors: ['#8A1538', '#FFFFFF'] },
+  { kind: 'wavy-stripes', label: 'Wavy Stripes', defaultColors: ['#005EB8', '#FFFFFF', '#005EB8', '#FFFFFF'] },
+  {
+    kind: 'seychelles-rays',
+    label: 'Radiating Wedges',
+    defaultColors: ['#003D88', '#FCD955', '#D92223', '#FFFFFF', '#007A39'],
+  },
+];
+
+export const CLIP_REGION_OPTIONS: { id: ClipRegion; label: string }[] = [
+  { id: 'none', label: 'None (Full Flag)' },
+  { id: 'canton', label: 'Canton (Top-Left)' },
+  { id: 'left-half', label: 'Left Half (Hoist)' },
+  { id: 'right-half', label: 'Right Half (Fly)' },
+  { id: 'top-half', label: 'Top Half' },
+  { id: 'bottom-half', label: 'Bottom Half' },
+  { id: 'diag-tl', label: 'Diagonal Top-Left' },
+  { id: 'diag-br', label: 'Diagonal Bottom-Right' },
+  { id: 'diag-tr', label: 'Diagonal Top-Right' },
+  { id: 'diag-bl', label: 'Diagonal Bottom-Left' },
+  { id: 'q1', label: 'Quarter 1 (Top-Left)' },
+  { id: 'q2', label: 'Quarter 2 (Top-Right)' },
+  { id: 'q3', label: 'Quarter 3 (Bot-Left)' },
+  { id: 'q4', label: 'Quarter 4 (Bot-Right)' },
 ];

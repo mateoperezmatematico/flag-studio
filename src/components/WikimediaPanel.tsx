@@ -1,15 +1,23 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, Globe, Loader2, Map as MapIcon, Plus, Search } from 'lucide-react';
+import { ExternalLink, Flag, Globe, Loader2, Map as MapIcon, Plus, Search } from 'lucide-react';
 import {
+  QUICK_MAP_CHIPS,
   WIKIMEDIA_CATEGORIES,
+  WIKIMEDIA_GROUPS,
   fetchWikimediaCurated,
   fetchWikimediaSvgSource,
   searchWikimediaSvgs,
+  type WikimediaGroupId,
   type WikimediaItem,
 } from '../utils/wikimedia';
 import type { SvgSourceMeta } from '../types/flag';
 
 interface WikimediaPanelProps {
+  onLoadBaseFlag: (
+    rawSvg: string,
+    name: string,
+    source: SvgSourceMeta
+  ) => { ok: boolean; error?: string };
   onImportSvg: (
     rawSvg: string,
     name: string,
@@ -23,13 +31,27 @@ interface WikimediaPanelProps {
   onNotify: (msg: string, kind?: 'info' | 'error') => void;
 }
 
-export function WikimediaPanel({ onImportSvg, onUseSvgAsMask, onNotify }: WikimediaPanelProps) {
+export function WikimediaPanel({
+  onLoadBaseFlag,
+  onImportSvg,
+  onUseSvgAsMask,
+  onNotify,
+}: WikimediaPanelProps) {
   const [query, setQuery] = useState('');
-  const [activeCat, setActiveCat] = useState(WIKIMEDIA_CATEGORIES[1].id); // Coats of Arms default
+  const [activeGroup, setActiveGroup] = useState<WikimediaGroupId>('national');
+  const [activeCat, setActiveCat] = useState('nat-europe');
   const [items, setItems] = useState<WikimediaItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importingId, setImportingId] = useState<number | null>(null);
+
+  const groupCategories = WIKIMEDIA_CATEGORIES.filter((c) => c.group === activeGroup);
+
+  useEffect(() => {
+    if (!groupCategories.some((c) => c.id === activeCat) && groupCategories[0]) {
+      setActiveCat(groupCategories[0].id);
+    }
+  }, [activeGroup, activeCat, groupCategories]);
 
   useEffect(() => {
     let cancelled = false;
@@ -52,9 +74,8 @@ export function WikimediaPanel({ onImportSvg, onUseSvgAsMask, onNotify }: Wikime
     };
   }, [activeCat]);
 
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = query.trim();
+  const runSearch = async (term: string) => {
+    const q = term.trim();
     if (!q) return;
     setLoading(true);
     setError(null);
@@ -71,7 +92,12 @@ export function WikimediaPanel({ onImportSvg, onUseSvgAsMask, onNotify }: Wikime
     }
   };
 
-  const handleAddItem = async (item: WikimediaItem, asMask = false) => {
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runSearch(query);
+  };
+
+  const handleItemAction = async (item: WikimediaItem, action: 'flag' | 'layer' | 'mask') => {
     setImportingId(item.pageid);
     try {
       const { rawSvg, isEmbeddedFallback } = await fetchWikimediaSvgSource(item);
@@ -83,12 +109,18 @@ export function WikimediaPanel({ onImportSvg, onUseSvgAsMask, onNotify }: Wikime
         license: item.license,
         fallbackUrl: isEmbeddedFallback ? item.thumbUrl : undefined,
       };
-      const res = asMask
-        ? onUseSvgAsMask(rawSvg, item.cleanTitle, meta)
-        : onImportSvg(rawSvg, item.cleanTitle, meta);
+      const res =
+        action === 'flag'
+          ? onLoadBaseFlag(rawSvg, item.cleanTitle, meta)
+          : action === 'mask'
+            ? onUseSvgAsMask(rawSvg, item.cleanTitle, meta)
+            : onImportSvg(rawSvg, item.cleanTitle, meta);
+
       if (!res.ok) {
         onNotify(res.error || 'Could not parse Wikimedia SVG.', 'error');
-      } else if (asMask) {
+      } else if (action === 'flag') {
+        onNotify(`Loaded "${item.cleanTitle}" as base flag with official ratio!`);
+      } else if (action === 'mask') {
         onNotify(`Applied "${item.cleanTitle}" as flag mask!`);
       } else {
         onNotify(
@@ -110,9 +142,30 @@ export function WikimediaPanel({ onImportSvg, onUseSvgAsMask, onNotify }: Wikime
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
             <Globe className="w-3.5 h-3.5 text-[#38BDF8]" />
-            <span>Wikimedia Commons SVGs</span>
+            <span>Wikimedia Flag &amp; Map Atlas</span>
           </div>
-          <span className="text-[10px] text-slate-500">Live API</span>
+          <span className="text-[10px] text-slate-500">Live SVG</span>
+        </div>
+
+        {/* Atlas Group Tabs */}
+        <div className="grid grid-cols-5 gap-0.5 bg-[#0D0F14] p-0.5 rounded-md border border-[#2A303E]">
+          {WIKIMEDIA_GROUPS.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setActiveGroup(g.id);
+              }}
+              className={`py-1 rounded text-[9px] font-semibold transition-colors ${
+                activeGroup === g.id
+                  ? 'bg-[#E5A93C] text-[#0D0F14]'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              {g.label}
+            </button>
+          ))}
         </div>
 
         <form onSubmit={handleSearch} className="flex gap-1">
@@ -121,7 +174,11 @@ export function WikimediaPanel({ onImportSvg, onUseSvgAsMask, onNotify }: Wikime
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search flags, shields, blasons..."
+              placeholder={
+                activeGroup === 'maps'
+                  ? 'Search country/state map...'
+                  : 'Search flags, coats, blasons...'
+              }
               className="w-full bg-[#0D0F14] border border-[#2A303E] focus:border-[#38BDF8] rounded pl-8 pr-2 py-1.5 text-xs text-slate-100 outline-none"
             />
           </div>
@@ -134,8 +191,9 @@ export function WikimediaPanel({ onImportSvg, onUseSvgAsMask, onNotify }: Wikime
           </button>
         </form>
 
+        {/* Sub-category chips */}
         <div className="flex flex-wrap gap-1">
-          {WIKIMEDIA_CATEGORIES.map((cat) => (
+          {groupCategories.map((cat) => (
             <button
               key={cat.id}
               type="button"
@@ -145,7 +203,7 @@ export function WikimediaPanel({ onImportSvg, onUseSvgAsMask, onNotify }: Wikime
               }}
               className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
                 activeCat === cat.id && !query.trim()
-                  ? 'bg-[#E5A93C]/20 text-[#E5A93C] border border-[#E5A93C]/50'
+                  ? 'bg-[#38BDF8]/20 text-[#38BDF8] border border-[#38BDF8]/50'
                   : 'bg-[#1C202B] text-slate-400 hover:text-slate-200 border border-transparent'
               }`}
             >
@@ -153,13 +211,32 @@ export function WikimediaPanel({ onImportSvg, onUseSvgAsMask, onNotify }: Wikime
             </button>
           ))}
         </div>
+
+        {/* Quick Country Map Chips */}
+        {activeGroup === 'maps' && (
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {QUICK_MAP_CHIPS.map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                onClick={() => {
+                  setQuery(chip.label);
+                  void runSearch(chip.query);
+                }}
+                className="px-1.5 py-0.5 rounded bg-[#0D0F14] hover:bg-[#1C202B] border border-[#2A303E] text-[9px] text-slate-300"
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto p-2.5">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-14 gap-2 text-slate-400 text-xs">
             <Loader2 className="w-5 h-5 animate-spin text-[#38BDF8]" />
-            <span>Loading SVG emblems from Wikimedia Commons...</span>
+            <span>Loading Wikimedia Commons SVGs...</span>
           </div>
         ) : error ? (
           <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300 space-y-2">
@@ -210,28 +287,35 @@ export function WikimediaPanel({ onImportSvg, onUseSvgAsMask, onNotify }: Wikime
                     </div>
                   </div>
 
-                  <div className="mt-2 flex gap-1">
+                  <div className="mt-2 grid grid-cols-3 gap-0.5">
                     <button
                       type="button"
                       disabled={isImporting}
-                      onClick={() => handleAddItem(item, false)}
-                      className="flex-1 py-1 rounded bg-[#252A38] hover:bg-[#38BDF8] hover:text-[#0D0F14] text-slate-200 text-[10px] font-medium flex items-center justify-center gap-0.5 transition-colors disabled:opacity-50"
+                      title="Load as base flag (sets official aspect ratio & keeps active mask)"
+                      onClick={() => handleItemAction(item, 'flag')}
+                      className="py-1 rounded bg-[#252A38] hover:bg-emerald-500 hover:text-[#0D0F14] text-emerald-300 text-[9px] font-semibold flex items-center justify-center gap-0.5 transition-colors disabled:opacity-50"
                     >
-                      {isImporting ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Plus className="w-3 h-3" />
-                      )}
-                      <span>{isImporting ? '...' : 'Layer'}</span>
+                      {isImporting ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Flag className="w-2.5 h-2.5" />}
+                      <span>Flag</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isImporting}
+                      title="Add as overlay SVG layer"
+                      onClick={() => handleItemAction(item, 'layer')}
+                      className="py-1 rounded bg-[#252A38] hover:bg-[#38BDF8] hover:text-[#0D0F14] text-slate-200 text-[9px] font-semibold flex items-center justify-center gap-0.5 transition-colors disabled:opacity-50"
+                    >
+                      <Plus className="w-2.5 h-2.5" />
+                      <span>Layer</span>
                     </button>
                     <button
                       type="button"
                       disabled={isImporting}
                       title="Use as flag shape / map mask"
-                      onClick={() => handleAddItem(item, true)}
-                      className="px-2 py-1 rounded bg-[#252A38] hover:bg-[#E5A93C] hover:text-[#0D0F14] text-[#E5A93C] text-[10px] font-medium flex items-center justify-center gap-0.5 transition-colors disabled:opacity-50"
+                      onClick={() => handleItemAction(item, 'mask')}
+                      className="py-1 rounded bg-[#252A38] hover:bg-[#E5A93C] hover:text-[#0D0F14] text-[#E5A93C] text-[9px] font-semibold flex items-center justify-center gap-0.5 transition-colors disabled:opacity-50"
                     >
-                      <MapIcon className="w-3 h-3" />
+                      <MapIcon className="w-2.5 h-2.5" />
                       <span>Mask</span>
                     </button>
                   </div>

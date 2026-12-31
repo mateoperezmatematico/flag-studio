@@ -10,6 +10,7 @@ import type {
   FlagLayer,
   FlagPreset,
   LayerAlignTarget,
+  PatternLayer,
   PositionedLayer,
   ShapeLayer,
   ShieldLayer,
@@ -130,14 +131,34 @@ interface StoreState {
   past: FlagDocument[];
   future: FlagDocument[];
   selectedLayerId: string | null;
+  selectedLayerIds: string[];
   clipboardLayer: FlagLayer | null;
   savedProjects: FlagDocument[];
   customRatios: CustomRatioPreset[];
 }
 
+type DocMetaPatch = Partial<
+  Pick<
+    FlagDocument,
+    | 'name'
+    | 'ratioW'
+    | 'ratioH'
+    | 'cut'
+    | 'backgroundColor'
+    | 'customMask'
+    | 'cutOutlineColor'
+    | 'cutOutlineWidth'
+    | 'cutShadow'
+  >
+>;
+
 type Action =
   | { type: 'SELECT_LAYER'; id: string | null }
-  | { type: 'UPDATE_DOC_META'; patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor' | 'customMask'>> }
+  | { type: 'TOGGLE_SELECT_LAYER'; id: string }
+  | { type: 'GROUP_SELECTED' }
+  | { type: 'UNGROUP_SELECTED' }
+  | { type: 'MOVE_LAYERS_DELTA'; ids: string[]; dx: number; dy: number; recordHistory?: boolean }
+  | { type: 'UPDATE_DOC_META'; patch: DocMetaPatch }
   | { type: 'PROMOTE_SVG_TO_MASK'; layerId: string; customMask: CustomFlagMask }
   | { type: 'ADD_LAYER'; layer: FlagLayer; select?: boolean }
   | { type: 'UPDATE_LAYER'; id: string; patch: Partial<FlagLayer>; recordHistory?: boolean }
@@ -157,21 +178,119 @@ type Action =
   | { type: 'ADD_CUSTOM_RATIO'; ratioW: number; ratioH: number; note?: string }
   | { type: 'DELETE_CUSTOM_RATIO'; id: string };
 
-function pushHistory(state: StoreState, nextPresent: FlagDocument, nextSelected?: string | null): StoreState {
+function pushHistory(
+  state: StoreState,
+  nextPresent: FlagDocument,
+  nextSelected?: string | null,
+  nextSelectedIds?: string[]
+): StoreState {
   const past = [...state.past, state.present].slice(-MAX_HISTORY);
+  const resolvedId = nextSelected !== undefined ? nextSelected : state.selectedLayerId;
+  const resolvedIds =
+    nextSelectedIds !== undefined
+      ? nextSelectedIds
+      : nextSelected !== undefined
+        ? nextSelected
+          ? [nextSelected]
+          : []
+        : state.selectedLayerIds;
   return {
     ...state,
     past,
     present: { ...nextPresent, updatedAt: Date.now() },
     future: [],
-    selectedLayerId: nextSelected !== undefined ? nextSelected : state.selectedLayerId,
+    selectedLayerId: resolvedId,
+    selectedLayerIds: resolvedIds,
   };
+}
+
+function expandGroupIds(layers: FlagLayer[], id: string): string[] {
+  const target = layers.find((l) => l.id === id);
+  if (!target) return [];
+  if (target.groupId) {
+    return layers.filter((l) => l.groupId === target.groupId).map((l) => l.id);
+  }
+  return [id];
 }
 
 function reducer(state: StoreState, action: Action): StoreState {
   switch (action.type) {
-    case 'SELECT_LAYER':
-      return { ...state, selectedLayerId: action.id };
+    case 'SELECT_LAYER': {
+      if (!action.id) {
+        return { ...state, selectedLayerId: null, selectedLayerIds: [] };
+      }
+      const ids = expandGroupIds(state.present.layers, action.id);
+      return { ...state, selectedLayerId: action.id, selectedLayerIds: ids };
+    }
+
+    case 'TOGGLE_SELECT_LAYER': {
+      const targetIds = expandGroupIds(state.present.layers, action.id);
+      if (targetIds.length === 0) return state;
+      const allIncluded = targetIds.every((id) => state.selectedLayerIds.includes(id));
+      let nextIds: string[];
+      if (allIncluded) {
+        nextIds = state.selectedLayerIds.filter((id) => !targetIds.includes(id));
+      } else {
+        nextIds = Array.from(new Set([...state.selectedLayerIds, ...targetIds]));
+      }
+      const nextPrimary = nextIds.includes(action.id)
+        ? action.id
+        : nextIds[nextIds.length - 1] ?? null;
+      return { ...state, selectedLayerId: nextPrimary, selectedLayerIds: nextIds };
+    }
+
+    case 'GROUP_SELECTED': {
+      if (state.selectedLayerIds.length < 2) return state;
+      const groupId = makeId('grp');
+      const selectedSet = new Set(state.selectedLayerIds);
+      const nextLayers = state.present.layers.map((l) =>
+        selectedSet.has(l.id) ? ({ ...l, groupId } as FlagLayer) : l
+      );
+      return pushHistory(
+        state,
+        { ...state.present, layers: nextLayers },
+        state.selectedLayerId,
+        state.selectedLayerIds
+      );
+    }
+
+    case 'UNGROUP_SELECTED': {
+      const selectedLayers = state.present.layers.filter((l) =>
+        state.selectedLayerIds.includes(l.id)
+      );
+      const groupIdsToClear = new Set(
+        selectedLayers.map((l) => l.groupId).filter((g): g is string => Boolean(g))
+      );
+      if (groupIdsToClear.size === 0) return state;
+      const nextLayers = state.present.layers.map((l) =>
+        l.groupId && groupIdsToClear.has(l.groupId)
+          ? ({ ...l, groupId: undefined } as FlagLayer)
+          : l
+      );
+      return pushHistory(
+        state,
+        { ...state.present, layers: nextLayers },
+        state.selectedLayerId,
+        state.selectedLayerIds
+      );
+    }
+
+    case 'MOVE_LAYERS_DELTA': {
+      const idSet = new Set(action.ids);
+      const nextLayers = state.present.layers.map((l) => {
+        if (!idSet.has(l.id) || l.type === 'division' || l.locked) return l;
+        return {
+          ...l,
+          x: Number((l.x + action.dx).toFixed(6)),
+          y: Number((l.y + action.dy).toFixed(6)),
+        } as FlagLayer;
+      });
+      const next = { ...state.present, layers: nextLayers };
+      if (action.recordHistory === false) {
+        return { ...state, present: next };
+      }
+      return pushHistory(state, next);
+    }
 
     case 'UPDATE_DOC_META': {
       const next = { ...state.present, ...action.patch };
@@ -338,12 +457,16 @@ function reducer(state: StoreState, action: Action): StoreState {
       const nextPast = state.past.slice(0, -1);
       const nextFuture = [state.present, ...state.future].slice(0, MAX_HISTORY);
       const selExists = previous.layers.some((l) => l.id === state.selectedLayerId);
+      const nextPrimary = selExists
+        ? state.selectedLayerId
+        : previous.layers[previous.layers.length - 1]?.id ?? null;
       return {
         ...state,
         past: nextPast,
         present: previous,
         future: nextFuture,
-        selectedLayerId: selExists ? state.selectedLayerId : previous.layers[previous.layers.length - 1]?.id ?? null,
+        selectedLayerId: nextPrimary,
+        selectedLayerIds: nextPrimary ? [nextPrimary] : [],
       };
     }
 
@@ -353,12 +476,16 @@ function reducer(state: StoreState, action: Action): StoreState {
       const nextFuture = state.future.slice(1);
       const nextPast = [...state.past, state.present].slice(-MAX_HISTORY);
       const selExists = next.layers.some((l) => l.id === state.selectedLayerId);
+      const nextPrimary = selExists
+        ? state.selectedLayerId
+        : next.layers[next.layers.length - 1]?.id ?? null;
       return {
         ...state,
         past: nextPast,
         present: next,
         future: nextFuture,
-        selectedLayerId: selExists ? state.selectedLayerId : next.layers[next.layers.length - 1]?.id ?? null,
+        selectedLayerId: nextPrimary,
+        selectedLayerIds: nextPrimary ? [nextPrimary] : [],
       };
     }
 
@@ -442,6 +569,7 @@ export function useFlagStore() {
       past: [],
       future: [],
       selectedLayerId: initial.layers[initial.layers.length - 1]?.id ?? null,
+      selectedLayerIds: initial.layers.length ? [initial.layers[initial.layers.length - 1].id] : [],
       clipboardLayer: null,
       savedProjects: loadSavedProjects(),
       customRatios: loadCustomRatios(),
@@ -469,11 +597,115 @@ export function useFlagStore() {
   }, [state.present]);
 
   const selectLayer = useCallback((id: string | null) => dispatch({ type: 'SELECT_LAYER', id }), []);
+  const toggleSelectLayer = useCallback((id: string) => dispatch({ type: 'TOGGLE_SELECT_LAYER', id }), []);
+  const groupSelectedLayers = useCallback(() => dispatch({ type: 'GROUP_SELECTED' }), []);
+  const ungroupSelectedLayers = useCallback(() => dispatch({ type: 'UNGROUP_SELECTED' }), []);
+  const moveLayersDelta = useCallback(
+    (ids: string[], dx: number, dy: number, recordHistory = true) =>
+      dispatch({ type: 'MOVE_LAYERS_DELTA', ids, dx, dy, recordHistory }),
+    []
+  );
 
   const updateDocMeta = useCallback(
-    (patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor' | 'customMask'>>) =>
-      dispatch({ type: 'UPDATE_DOC_META', patch }),
+    (patch: DocMetaPatch) => dispatch({ type: 'UPDATE_DOC_META', patch }),
     []
+  );
+
+  const addPatternLayer = useCallback((preset: 'star-circle' | 'star-grid' | 'seme' = 'star-circle') => {
+    const labelMap = {
+      'star-circle': 'Star Circle Array',
+      'star-grid': 'Star Grid Array',
+      seme: 'Semé Pattern',
+    };
+    const layer: PatternLayer = {
+      id: makeId('pat'),
+      name: labelMap[preset],
+      type: 'pattern',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      x: 0.5,
+      y: 0.5,
+      width: preset === 'star-circle' ? 0.68 : 0.72,
+      height: preset === 'star-circle' ? 0.68 : 0.52,
+      rotation: 0,
+      flipX: false,
+      flipY: false,
+      patternKind: preset,
+      chargeId: preset === 'seme' ? 'fleur-de-lis' : 'star-5',
+      fill: '#FACC15',
+      stroke: '#111827',
+      strokeWidth: 0,
+      count: 12,
+      rows: preset === 'seme' ? 4 : 5,
+      cols: preset === 'seme' ? 5 : 6,
+      staggered: preset !== 'star-grid',
+      itemScale: preset === 'star-circle' ? 0.16 : 0.62,
+      rotateOutward: false,
+    };
+    dispatch({ type: 'ADD_LAYER', layer });
+  }, []);
+
+  const loadWikimediaFlagAsBase = useCallback(
+    (rawSvgInput: string, name: string, source: SvgSourceMeta) => {
+      const id = makeId('svg');
+      const parsed = parseAndSanitizeSvg(rawSvgInput, id);
+      if (!parsed.ok) {
+        return { ok: false as const, error: parsed.error };
+      }
+      const ar = Math.max(0.4, Math.min(3.5, parsed.aspectRatio || 1.5));
+      const ratioW = 2;
+      const ratioH = Number((2 * ar).toFixed(2));
+      const colorMap: Record<string, string> = {};
+      for (const c of parsed.detectedColors) colorMap[c] = c;
+
+      const doc: FlagDocument = {
+        id: makeId('flag'),
+        name,
+        ratioW,
+        ratioH,
+        cut: state.present.cut === 'custom-svg' ? 'custom-svg' : 'rectangle',
+        customMask: state.present.cut === 'custom-svg' ? state.present.customMask : undefined,
+        cutOutlineColor: state.present.cutOutlineColor,
+        cutOutlineWidth: state.present.cutOutlineWidth,
+        cutShadow: state.present.cutShadow,
+        backgroundColor: '#FFFFFF',
+        updatedAt: Date.now(),
+        layers: [
+          {
+            id,
+            name: `${name} Base`,
+            type: 'svg',
+            visible: true,
+            locked: false,
+            opacity: 1,
+            blendMode: 'normal',
+            x: 0.5,
+            y: 0.5,
+            width: ar,
+            height: 1,
+            rotation: 0,
+            flipX: false,
+            flipY: false,
+            rawSvg: parsed.sanitizedSvg,
+            viewBox: parsed.viewBox,
+            colorMap,
+            preserveAspectRatio: false,
+            source,
+          },
+        ],
+      };
+      dispatch({ type: 'LOAD_DOC', doc });
+      return { ok: true as const };
+    },
+    [
+      state.present.cut,
+      state.present.customMask,
+      state.present.cutOutlineColor,
+      state.present.cutOutlineWidth,
+      state.present.cutShadow,
+    ]
   );
 
   const setCustomMask = useCallback(
@@ -944,6 +1176,7 @@ export function useFlagStore() {
   return {
     doc: state.present,
     selectedLayerId: state.selectedLayerId,
+    selectedLayerIds: state.selectedLayerIds,
     selectedLayer,
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
@@ -951,6 +1184,10 @@ export function useFlagStore() {
     savedProjects: state.savedProjects,
     customRatios: state.customRatios,
     selectLayer,
+    toggleSelectLayer,
+    groupSelectedLayers,
+    ungroupSelectedLayers,
+    moveLayersDelta,
     updateDocMeta,
     updateLayer,
     commitSnapshot,
@@ -963,8 +1200,10 @@ export function useFlagStore() {
     addShapeLayer,
     addChargeLayer,
     addShieldLayer,
+    addPatternLayer,
     addTextLayer,
     addSvgLayer,
+    loadWikimediaFlagAsBase,
     importSvgAsFlagProject,
     loadPreset,
     loadDocument,

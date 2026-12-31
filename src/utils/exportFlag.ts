@@ -2,13 +2,18 @@ import type { FlagDocument, SvgSourceMeta } from '../types/flag';
 import { getChargeById } from '../data/charges';
 import { applySvgColorMap, parseAndSanitizeSvg, parseSvgAsMask, svgToDataUri } from './svgProcessor';
 import {
+  buildAllClipRegionDefs,
+  buildCutEffectFilterMarkup,
   buildDivisionSvg,
+  buildPatternSvg,
   buildShapeSvg,
   buildShieldSvgContent,
   getCircleIconBounds,
+  getEffectiveClipRegion,
   getFlagCutPath,
   getFlagDimensions,
   getLayerBox,
+  getMaskContentTransform,
   getPositionedTransformString,
 } from './flagGeometry';
 
@@ -56,6 +61,8 @@ export function buildLayerInnerSvg(
   } else if (layer.type === 'shield') {
     const inner = buildShieldSvgContent(layer, `exp_${layer.id}`);
     content = `<svg x="0" y="0" width="${w.toFixed(2)}" height="${h.toFixed(2)}" viewBox="0 0 100 120" preserveAspectRatio="xMidYMid meet">${inner}</svg>`;
+  } else if (layer.type === 'pattern') {
+    content = buildPatternSvg(layer, w, h);
   } else if (layer.type === 'svg') {
     const parsed = parseAndSanitizeSvg(layer.rawSvg, `exp_${layer.id}`, layer.viewBox);
     if (parsed.ok) {
@@ -121,7 +128,8 @@ export function buildStandaloneSvg(
       const attrs: string[] = [];
       if (layer.opacity < 1) attrs.push(`opacity="${layer.opacity.toFixed(2)}"`);
       if (layer.blendMode !== 'normal') attrs.push(`style="mix-blend-mode:${layer.blendMode}"`);
-      if (layer.clipToCanton) attrs.push(`clip-path="url(#flag-canton-clip)"`);
+      const region = getEffectiveClipRegion(layer);
+      if (region !== 'none') attrs.push(`clip-path="url(#flag-clip-${region})"`);
       return `<g ${attrs.join(' ')}>${inner}</g>`;
     })
     .join('\n  ');
@@ -143,16 +151,30 @@ export function buildStandaloneSvg(
       : `    <mask id="flag-cut-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${canvasW}" height="${canvasH}" style="mask-type:luminance"><svg x="0" y="0" width="${canvasW}" height="${canvasH}" viewBox="${escapeXml(validMask.viewBox)}" preserveAspectRatio="${maskPar}">${validMask.innerMarkup}</svg></mask>`
     : '';
 
+  const clipRegionDefs = buildAllClipRegionDefs('flag', canvasW, canvasH, cantonW, cantonH);
+  const filterDef = buildCutEffectFilterMarkup(
+    'flag-cut-fx',
+    doc.cutOutlineColor,
+    doc.cutOutlineWidth ?? 0,
+    Boolean(doc.cutShadow)
+  );
+  const maskContentTransform = getMaskContentTransform(activeCustomMask, canvasW, canvasH);
+
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${outWidth}" height="${outHeight}" viewBox="${viewBoxStr}">`,
     `  <defs>`,
     `    <clipPath id="flag-cut-clip"><path d="${cutPath}" /></clipPath>`,
     ...(maskDef ? [maskDef] : []),
-    `    <clipPath id="flag-canton-clip"><rect x="0" y="0" width="${cantonW.toFixed(2)}" height="${cantonH.toFixed(2)}" /></clipPath>`,
+    `    ${clipRegionDefs}`,
+    ...(filterDef ? [`    ${filterDef}`] : []),
     `  </defs>`,
+    `  <g${filterDef ? ' filter="url(#flag-cut-fx)"' : ''}>`,
     `  <g ${validMask ? 'mask="url(#flag-cut-mask)"' : 'clip-path="url(#flag-cut-clip)"'}>`,
+    `    <g${maskContentTransform ? ` transform="${maskContentTransform}"` : ''}>`,
     `    <rect x="0" y="0" width="${canvasW}" height="${canvasH}" fill="${doc.backgroundColor}" />`,
     `    ${layersMarkup}`,
+    `    </g>`,
+    `  </g>`,
     `  </g>`,
     `</svg>`,
   ].join('\n');

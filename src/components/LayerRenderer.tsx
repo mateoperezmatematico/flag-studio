@@ -4,8 +4,10 @@ import { getChargeById } from '../data/charges';
 import { applySvgColorMap, parseAndSanitizeSvg } from '../utils/svgProcessor';
 import {
   buildDivisionSvg,
+  buildPatternSvg,
   buildShapeSvg,
   buildShieldSvgContent,
+  getEffectiveClipRegion,
   getLayerBox,
   getPositionedTransformString,
 } from '../utils/flagGeometry';
@@ -127,6 +129,15 @@ function LayerRendererInner({
       };
     }
 
+    if (layer.type === 'pattern') {
+      return {
+        kind: 'raw' as const,
+        w,
+        h,
+        markup: buildPatternSvg(layer, w, h),
+      };
+    }
+
     if (layer.type === 'svg') {
       if (!parsedSvgData) return null;
       const par = layer.preserveAspectRatio ? 'xMidYMid meet' : 'none';
@@ -159,11 +170,14 @@ function LayerRendererInner({
     cursor: interactive && !layer.locked && layer.type !== 'division' ? 'move' : undefined,
   };
 
+  const clipRegion = getEffectiveClipRegion(layer);
+  const clipAttr = clipRegion !== 'none' ? `url(#${idScope}-clip-${clipRegion})` : undefined;
+
   if (layer.type === 'division') {
     return (
       <g
         style={groupStyle}
-        clipPath={layer.clipToCanton ? `url(#${idScope}-canton-clip)` : undefined}
+        clipPath={clipAttr}
         dangerouslySetInnerHTML={{ __html: divisionHtml }}
       />
     );
@@ -175,7 +189,7 @@ function LayerRendererInner({
   return (
     <g
       style={groupStyle}
-      clipPath={layer.clipToCanton ? `url(#${idScope}-canton-clip)` : undefined}
+      clipPath={clipAttr}
       onPointerDown={interactive && onPointerDown ? (e) => onPointerDown(e, layer) : undefined}
     >
       <g transform={transform}>

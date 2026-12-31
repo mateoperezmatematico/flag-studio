@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type {
   BlendMode,
+  ClipRegion,
   CustomFlagMask,
   CustomRatioPreset,
   DivisionKind,
@@ -23,16 +24,23 @@ import type {
   GuideStyle,
   LayerAlignTarget,
   MaskFitMode,
+  PatternLayer,
   PositionedLayer,
   ShapeLayer,
   ShieldDivision,
   ShieldStyle,
 } from '../types/flag';
-import { ASPECT_RATIO_PRESETS, DIVISION_OPTIONS, FLAG_CUTS } from '../data/palettes';
+import {
+  ASPECT_RATIO_PRESETS,
+  CLIP_REGION_OPTIONS,
+  DIVISION_OPTIONS,
+  FLAG_CUTS,
+} from '../data/palettes';
 import { SHIELD_DEFS, SHIELD_DIVISIONS } from '../data/shields';
 import { CHARGES } from '../data/charges';
 import {
   edgePercentToLayerCenter,
+  getEffectiveClipRegion,
   getFlagDimensions,
   isPositionedLayer,
   layerCenterToEdgePercent,
@@ -48,7 +56,20 @@ interface RightInspectorProps {
   selectedLayer: FlagLayer | null;
   guideStyle: GuideStyle;
   onUpdateDocMeta: (
-    patch: Partial<Pick<FlagDocument, 'name' | 'ratioW' | 'ratioH' | 'cut' | 'backgroundColor' | 'customMask'>>
+    patch: Partial<
+      Pick<
+        FlagDocument,
+        | 'name'
+        | 'ratioW'
+        | 'ratioH'
+        | 'cut'
+        | 'backgroundColor'
+        | 'customMask'
+        | 'cutOutlineColor'
+        | 'cutOutlineWidth'
+        | 'cutShadow'
+      >
+    >
   ) => void;
   onUpdateCustomMask: (patch: Partial<CustomFlagMask>) => void;
   onMatchRatioToMask: () => void;
@@ -290,8 +311,118 @@ export function RightInspector({
                   Match Ratio
                 </button>
               </div>
+
+              {/* Pan & Zoom Flag Inside Mask */}
+              <div className="pt-2 border-t border-[#2A303E] space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                    Frame Flag Inside Mask
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateCustomMask({ offsetX: 0, offsetY: 0, zoom: 1 })}
+                    className="text-[10px] text-slate-400 hover:text-white flex items-center gap-0.5"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" /> Reset
+                  </button>
+                </div>
+                <label className="block space-y-0.5 text-[10px] text-slate-400">
+                  <div className="flex justify-between">
+                    <span>Pan X</span>
+                    <span className="font-mono-code text-slate-200">
+                      {Math.round((doc.customMask.offsetX ?? 0) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-0.8}
+                    max={0.8}
+                    step={0.02}
+                    value={doc.customMask.offsetX ?? 0}
+                    onChange={(e) => onUpdateCustomMask({ offsetX: Number(e.target.value) })}
+                    className="w-full accent-[#38BDF8]"
+                  />
+                </label>
+                <label className="block space-y-0.5 text-[10px] text-slate-400">
+                  <div className="flex justify-between">
+                    <span>Pan Y</span>
+                    <span className="font-mono-code text-slate-200">
+                      {Math.round((doc.customMask.offsetY ?? 0) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-0.8}
+                    max={0.8}
+                    step={0.02}
+                    value={doc.customMask.offsetY ?? 0}
+                    onChange={(e) => onUpdateCustomMask({ offsetY: Number(e.target.value) })}
+                    className="w-full accent-[#38BDF8]"
+                  />
+                </label>
+                <label className="block space-y-0.5 text-[10px] text-slate-400">
+                  <div className="flex justify-between">
+                    <span>Zoom</span>
+                    <span className="font-mono-code text-slate-200">
+                      {Math.round((doc.customMask.zoom ?? 1) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.4}
+                    max={3}
+                    step={0.05}
+                    value={doc.customMask.zoom ?? 1}
+                    onChange={(e) => onUpdateCustomMask({ zoom: Number(e.target.value) })}
+                    className="w-full accent-[#E5A93C]"
+                  />
+                </label>
+              </div>
             </div>
           )}
+
+          {/* Silhouette Outline & Drop Shadow */}
+          <div className="p-2.5 rounded-lg bg-[#0D0F14] border border-[#2A303E] space-y-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Silhouette Outline &amp; Shadow
+            </div>
+            <label className="block space-y-0.5 text-[11px] text-slate-400">
+              <div className="flex justify-between">
+                <span>Outline Width</span>
+                <span className="font-mono-code text-slate-200">{doc.cutOutlineWidth ?? 0}px</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={20}
+                step={1}
+                value={doc.cutOutlineWidth ?? 0}
+                onChange={(e) =>
+                  onUpdateDocMeta({
+                    cutOutlineWidth: Number(e.target.value),
+                    cutOutlineColor: doc.cutOutlineColor || '#FFFFFF',
+                  })
+                }
+                className="w-full accent-[#E5A93C]"
+              />
+            </label>
+            {(doc.cutOutlineWidth ?? 0) > 0 && (
+              <ColorInput
+                label="Outline"
+                value={doc.cutOutlineColor || '#FFFFFF'}
+                onChange={(hex) => onUpdateDocMeta({ cutOutlineColor: hex })}
+              />
+            )}
+            <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(doc.cutShadow)}
+                onChange={(e) => onUpdateDocMeta({ cutShadow: e.target.checked })}
+                className="accent-[#38BDF8]"
+              />
+              <span>Drop shadow behind silhouette</span>
+            </label>
+          </div>
 
           <ColorInput
             label="Canvas Base"
@@ -431,14 +562,26 @@ export function RightInspector({
           </label>
         </div>
 
-        <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={Boolean(selectedLayer.clipToCanton)}
-            onChange={(e) => onUpdateLayer(selectedLayer.id, { clipToCanton: e.target.checked })}
-            className="accent-[#E5A93C]"
-          />
-          <span>Clip layer inside Canton area</span>
+        <label className="block space-y-1 text-[11px] text-slate-400">
+          <span>Clip / Mashup Region</span>
+          <select
+            aria-label="Clip Region"
+            value={getEffectiveClipRegion(selectedLayer)}
+            onChange={(e) => {
+              const region = e.target.value as ClipRegion;
+              onUpdateLayer(selectedLayer.id, {
+                clipRegion: region,
+                clipToCanton: region === 'canton',
+              });
+            }}
+            className="w-full bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1 text-[11px] text-slate-200 outline-none"
+          >
+            {CLIP_REGION_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id} className="bg-[#151821]">
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
 
@@ -658,7 +801,9 @@ export function RightInspector({
                   Field Colors
                 </span>
                 {(selectedLayer.kind === 'horizontal-stripes' ||
-                  selectedLayer.kind === 'vertical-stripes') && (
+                  selectedLayer.kind === 'vertical-stripes' ||
+                  selectedLayer.kind === 'wavy-stripes' ||
+                  selectedLayer.kind === 'seychelles-rays') && (
                   <button
                     type="button"
                     onClick={() =>
@@ -668,7 +813,7 @@ export function RightInspector({
                     }
                     className="text-[10px] text-[#38BDF8] hover:underline flex items-center gap-0.5"
                   >
-                    <Plus className="w-3 h-3" /> Add Stripe
+                    <Plus className="w-3 h-3" /> Add Band
                   </button>
                 )}
               </div>
@@ -892,6 +1037,64 @@ export function RightInspector({
                     className="w-full accent-[#E5A93C]"
                   />
                 </label>
+              </div>
+            )}
+
+            {(selectedLayer.kind === 'serrated' || selectedLayer.kind === 'wavy-stripes') && (
+              <div className="space-y-2 pt-1 border-t border-[#2A303E]">
+                <label className="block space-y-1 text-[11px] text-slate-400">
+                  <div className="flex justify-between">
+                    <span>{selectedLayer.kind === 'serrated' ? 'Tooth Count' : 'Wave Cycles'}</span>
+                    <span>{selectedLayer.rayCount}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={selectedLayer.kind === 'serrated' ? 3 : 1}
+                    max={selectedLayer.kind === 'serrated' ? 24 : 10}
+                    step={1}
+                    value={selectedLayer.rayCount}
+                    onChange={(e) =>
+                      onUpdateLayer(selectedLayer.id, { rayCount: Number(e.target.value) })
+                    }
+                    className="w-full accent-[#E5A93C]"
+                  />
+                </label>
+                <label className="block space-y-1 text-[11px] text-slate-400">
+                  <div className="flex justify-between">
+                    <span>{selectedLayer.kind === 'serrated' ? 'Tooth Depth' : 'Wave Amplitude'}</span>
+                    <span>{Math.round(selectedLayer.crossThickness * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.05}
+                    max={0.45}
+                    step={0.01}
+                    value={selectedLayer.crossThickness}
+                    onChange={(e) =>
+                      onUpdateLayer(selectedLayer.id, { crossThickness: Number(e.target.value) })
+                    }
+                    className="w-full accent-[#E5A93C]"
+                  />
+                </label>
+                {selectedLayer.kind === 'serrated' && (
+                  <label className="block space-y-1 text-[11px] text-slate-400">
+                    <div className="flex justify-between">
+                      <span>Hoist Width</span>
+                      <span>{Math.round(selectedLayer.chevronDepth * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.12}
+                      max={0.65}
+                      step={0.01}
+                      value={selectedLayer.chevronDepth}
+                      onChange={(e) =>
+                        onUpdateLayer(selectedLayer.id, { chevronDepth: Number(e.target.value) })
+                      }
+                      className="w-full accent-[#E5A93C]"
+                    />
+                  </label>
+                )}
               </div>
             )}
 
@@ -1241,14 +1444,33 @@ export function RightInspector({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onPromoteSvgToMask(selectedLayer.id)}
-              className="w-full py-1.5 px-2.5 rounded bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/50 text-[#38BDF8] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <MapIcon className="w-3.5 h-3.5" />
-              <span>Use as Flag Mask</span>
-            </button>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onPromoteSvgToMask(selectedLayer.id)}
+                className="py-1.5 px-2 rounded bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/50 text-[#38BDF8] text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors"
+              >
+                <MapIcon className="w-3.5 h-3.5" />
+                <span>Use as Mask</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { width: cw, height: ch } = getFlagDimensions(doc.ratioW, doc.ratioH);
+                  onUpdateLayer(selectedLayer.id, {
+                    x: 0.5,
+                    y: 0.5,
+                    width: Number((cw / ch).toFixed(4)),
+                    height: 1,
+                    rotation: 0,
+                    preserveAspectRatio: false,
+                  });
+                }}
+                className="py-1.5 px-2 rounded bg-[#1C202B] hover:bg-[#252A38] border border-[#2A303E] text-slate-200 text-[11px] font-medium"
+              >
+                Fill Flag Canvas
+              </button>
+            </div>
 
             {inlineSvgOpen && (
               selectedLayer.rawSvg.length > 80_000 ? (
@@ -1404,6 +1626,156 @@ export function RightInspector({
                 )}
               </div>
             )}
+          </>
+        )}
+
+        {selectedLayer.type === 'pattern' && (
+          <>
+            <div className="space-y-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Array / Semé Pattern
+              </div>
+              <select
+                value={selectedLayer.patternKind}
+                onChange={(e) =>
+                  onUpdateLayer(selectedLayer.id, {
+                    patternKind: e.target.value as PatternLayer['patternKind'],
+                  })
+                }
+                className="w-full bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1.5 text-xs text-slate-100 outline-none"
+              >
+                <option value="star-circle">Circle of Charges (EU / Betsy Ross)</option>
+                <option value="star-grid">Grid Array (US-style)</option>
+                <option value="seme">Staggered Semé Pattern</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Repeated Charge
+              </div>
+              <select
+                value={selectedLayer.chargeId}
+                onChange={(e) =>
+                  onUpdateLayer(selectedLayer.id, { chargeId: e.target.value })
+                }
+                className="w-full bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1.5 text-xs text-slate-100 outline-none"
+              >
+                {CHARGES.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-[#151821]">
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <ColorInput
+              label="Charge Fill"
+              value={selectedLayer.fill}
+              onChange={(hex) => onUpdateLayer(selectedLayer.id, { fill: hex })}
+            />
+            <ColorInput
+              label="Accent"
+              value={selectedLayer.stroke}
+              onChange={(hex) => onUpdateLayer(selectedLayer.id, { stroke: hex })}
+            />
+
+            {selectedLayer.patternKind === 'star-circle' ? (
+              <>
+                <label className="block space-y-1 text-[11px] text-slate-400">
+                  <div className="flex justify-between">
+                    <span>Count</span>
+                    <span>{selectedLayer.count}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={3}
+                    max={36}
+                    step={1}
+                    value={selectedLayer.count}
+                    onChange={(e) =>
+                      onUpdateLayer(selectedLayer.id, { count: Number(e.target.value) })
+                    }
+                    className="w-full accent-[#E5A93C]"
+                  />
+                </label>
+                <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selectedLayer.rotateOutward}
+                    onChange={(e) =>
+                      onUpdateLayer(selectedLayer.id, { rotateOutward: e.target.checked })
+                    }
+                    className="accent-[#38BDF8]"
+                  />
+                  <span>Rotate charges radially outward</span>
+                </label>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1 flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">Rows</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={12}
+                      value={selectedLayer.rows}
+                      onChange={(e) =>
+                        onUpdateLayer(selectedLayer.id, {
+                          rows: Math.max(1, Math.min(12, Number(e.target.value) || 1)),
+                        })
+                      }
+                      className="w-12 bg-transparent text-right font-mono-code text-slate-100 outline-none"
+                    />
+                  </label>
+                  <label className="bg-[#0D0F14] border border-[#2A303E] rounded px-2 py-1 flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">Cols</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={16}
+                      value={selectedLayer.cols}
+                      onChange={(e) =>
+                        onUpdateLayer(selectedLayer.id, {
+                          cols: Math.max(1, Math.min(16, Number(e.target.value) || 1)),
+                        })
+                      }
+                      className="w-12 bg-transparent text-right font-mono-code text-slate-100 outline-none"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selectedLayer.staggered}
+                    onChange={(e) =>
+                      onUpdateLayer(selectedLayer.id, { staggered: e.target.checked })
+                    }
+                    className="accent-[#38BDF8]"
+                  />
+                  <span>Stagger alternating rows</span>
+                </label>
+              </>
+            )}
+
+            <label className="block space-y-1 text-[11px] text-slate-400">
+              <div className="flex justify-between">
+                <span>Item Scale</span>
+                <span>{Math.round(selectedLayer.itemScale * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={selectedLayer.patternKind === 'star-circle' ? 0.05 : 0.2}
+                max={selectedLayer.patternKind === 'star-circle' ? 0.4 : 1.0}
+                step={0.02}
+                value={selectedLayer.itemScale}
+                onChange={(e) =>
+                  onUpdateLayer(selectedLayer.id, { itemScale: Number(e.target.value) })
+                }
+                className="w-full accent-[#E5A93C]"
+              />
+            </label>
           </>
         )}
 

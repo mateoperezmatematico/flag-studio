@@ -1,6 +1,12 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { FlagDocument } from '../types/flag';
-import { getFlagCutPath, getFlagDimensions } from '../utils/flagGeometry';
+import {
+  buildAllClipRegionDefs,
+  buildCutEffectFilterMarkup,
+  getFlagCutPath,
+  getFlagDimensions,
+  getMaskContentTransform,
+} from '../utils/flagGeometry';
 import { parseSvgAsMask } from '../utils/svgProcessor';
 import { LayerRenderer } from './LayerRenderer';
 
@@ -47,6 +53,19 @@ export function FlagPreviewSvg({ doc, className = 'w-full h-full' }: FlagPreview
   const cantonH =
     cantonDiv && cantonDiv.type === 'division' ? height * cantonDiv.cantonHeight : height * 0.52;
 
+  const clipRegionDefs = useMemo(
+    () => buildAllClipRegionDefs(uid, width, height, cantonW, cantonH),
+    [uid, width, height, cantonW, cantonH]
+  );
+
+  const filterMarkup = buildCutEffectFilterMarkup(
+    `${uid}-cut-fx`,
+    doc.cutOutlineColor,
+    doc.cutOutlineWidth ?? 0,
+    Boolean(doc.cutShadow)
+  );
+  const maskContentTransform = getMaskContentTransform(activeCustomMask, width, height);
+
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className={className} preserveAspectRatio="xMidYMid meet">
       <defs>
@@ -87,24 +106,27 @@ export function FlagPreviewSvg({ doc, className = 'w-full h-full' }: FlagPreview
             )}
           </mask>
         )}
-        <clipPath id={`${uid}-canton-clip`}>
-          <rect x={0} y={0} width={cantonW} height={cantonH} />
-        </clipPath>
+        <g dangerouslySetInnerHTML={{ __html: clipRegionDefs }} />
+        {filterMarkup && <g dangerouslySetInnerHTML={{ __html: filterMarkup }} />}
       </defs>
-      <g
-        clipPath={parsedMask ? undefined : `url(#${uid}-cut)`}
-        mask={parsedMask ? `url(#${uid}-mask)` : undefined}
-      >
-        <rect x={0} y={0} width={width} height={height} fill={doc.backgroundColor} />
-        {doc.layers.map((layer) => (
-          <LayerRenderer
-            key={layer.id}
-            layer={layer}
-            canvasW={width}
-            canvasH={height}
-            idScope={uid}
-          />
-        ))}
+      <g filter={filterMarkup ? `url(#${uid}-cut-fx)` : undefined}>
+        <g
+          clipPath={parsedMask ? undefined : `url(#${uid}-cut)`}
+          mask={parsedMask ? `url(#${uid}-mask)` : undefined}
+        >
+          <g transform={maskContentTransform}>
+            <rect x={0} y={0} width={width} height={height} fill={doc.backgroundColor} />
+            {doc.layers.map((layer) => (
+              <LayerRenderer
+                key={layer.id}
+                layer={layer}
+                canvasW={width}
+                canvasH={height}
+                idScope={uid}
+              />
+            ))}
+          </g>
+        </g>
       </g>
     </svg>
   );

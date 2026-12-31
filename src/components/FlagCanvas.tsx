@@ -739,6 +739,7 @@ export function FlagCanvas({
                 layer={layer}
                 canvasW={canvasW}
                 canvasH={canvasH}
+                cut={doc.cut}
                 idScope="studio"
                 interactive
                 onPointerDown={handleLayerPointerDown}

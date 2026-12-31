@@ -10,12 +10,25 @@ import {
 import { parseSvgAsMask } from '../utils/svgProcessor';
 import { LayerRenderer } from './LayerRenderer';
 
+export interface FlagPreviewOverlayImage {
+  href: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface FlagPreviewSvgProps {
   doc: FlagDocument;
   className?: string;
+  overlayImages?: FlagPreviewOverlayImage[];
 }
 
-export function FlagPreviewSvg({ doc, className = 'w-full h-full' }: FlagPreviewSvgProps) {
+export function FlagPreviewSvg({
+  doc,
+  className = 'w-full h-full',
+  overlayImages,
+}: FlagPreviewSvgProps) {
   const uid = useId().replace(/:/g, '');
   const { width, height } = getFlagDimensions(doc.ratioW, doc.ratioH);
   const cutPath = getFlagCutPath(doc.cut, width, height);
@@ -115,16 +128,36 @@ export function FlagPreviewSvg({ doc, className = 'w-full h-full' }: FlagPreview
           mask={parsedMask ? `url(#${uid}-mask)` : undefined}
         >
           <g transform={maskContentTransform}>
-            <rect x={0} y={0} width={width} height={height} fill={doc.backgroundColor} />
+            {doc.backgroundColor !== 'transparent' && (
+              <rect x={0} y={0} width={width} height={height} fill={doc.backgroundColor} />
+            )}
             {doc.layers.map((layer) => (
               <LayerRenderer
                 key={layer.id}
                 layer={layer}
                 canvasW={width}
                 canvasH={height}
+                cut={doc.cut}
                 idScope={uid}
               />
             ))}
+            {overlayImages?.map((img, i) => {
+              const w = img.width * height;
+              const h = img.height * height;
+              const x = img.x * width - w / 2;
+              const y = img.y * height - h / 2;
+              return (
+                <image
+                  key={`${img.href}_${i}`}
+                  href={img.href}
+                  x={x}
+                  y={y}
+                  width={w}
+                  height={h}
+                  preserveAspectRatio="xMidYMid meet"
+                />
+              );
+            })}
           </g>
         </g>
       </g>

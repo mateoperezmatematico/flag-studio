@@ -40,6 +40,7 @@ interface LeftSidebarProps {
   onAddCharge: (chargeId: string, name: string, fill?: string) => void;
   onAddText: () => void;
   onOpenPasteSvg: () => void;
+  loadingPresetId?: string | null;
   onLoadPreset: (preset: FlagPreset) => void;
   onLoadBaseFlag: (rawSvg: string, name: string, source: SvgSourceMeta) => { ok: boolean; error?: string };
   onImportSvg: (rawSvg: string, name: string, source: SvgSourceMeta) => { ok: boolean; error?: string };
@@ -113,6 +114,7 @@ export function LeftSidebar(props: LeftSidebarProps) {
 
         {activeTab === 'presets' && (
           <PresetsPanel
+            loadingPresetId={props.loadingPresetId}
             onLoadPreset={props.onLoadPreset}
             onSelectDivision={props.onSetBaseDivision}
           />

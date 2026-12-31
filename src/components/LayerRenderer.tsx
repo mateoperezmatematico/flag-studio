@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import type { FlagLayer } from '../types/flag';
+import type { FlagCut, FlagLayer } from '../types/flag';
 import { getChargeById } from '../data/charges';
 import { applySvgColorMap, parseAndSanitizeSvg } from '../utils/svgProcessor';
 import {
@@ -16,6 +16,7 @@ interface LayerRendererProps {
   layer: FlagLayer;
   canvasW: number;
   canvasH: number;
+  cut?: FlagCut;
   idScope?: string;
   interactive?: boolean;
   onPointerDown?: (e: React.PointerEvent<SVGGElement>, layer: FlagLayer) => void;
@@ -25,14 +26,15 @@ function LayerRendererInner({
   layer,
   canvasW,
   canvasH,
+  cut = 'rectangle',
   idScope = 'canvas',
   interactive = false,
   onPointerDown,
 }: LayerRendererProps) {
   const divisionHtml = useMemo(() => {
     if (layer.type !== 'division') return '';
-    return buildDivisionSvg(layer, canvasW, canvasH);
-  }, [layer, canvasW, canvasH]);
+    return buildDivisionSvg(layer, canvasW, canvasH, cut);
+  }, [layer, canvasW, canvasH, cut]);
 
   // Memoize expensive SVG parsing & color mapping strictly on SVG content/color props
   // so dragging, resizing, or rotating never re-parses the SVG DOM.

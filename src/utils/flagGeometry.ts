@@ -68,6 +68,14 @@ export function getFlagCutPath(cut: FlagCut, w: number, h: number): string {
       ].join(' ');
     case 'pennant':
       return `M 0 0 L ${w} ${(h * 0.5).toFixed(2)} L 0 ${h} Z`;
+    case 'double-pennant':
+      return [
+        `M 0 0`,
+        `L ${w.toFixed(2)} ${(h * 0.51372).toFixed(2)}`,
+        `L ${(w * 0.36873).toFixed(2)} ${(h * 0.51372).toFixed(2)}`,
+        `L ${(w * 0.96151).toFixed(2)} ${h.toFixed(2)}`,
+        `L 0 ${h.toFixed(2)} Z`,
+      ].join(' ');
     case 'burgee':
       return `M 0 0 L ${w} ${(h * 0.18).toFixed(2)} L ${(w * 0.68).toFixed(2)} ${(h * 0.5).toFixed(2)} L ${w} ${(h * 0.82).toFixed(2)} L 0 ${h} Z`;
     case 'guidon':
@@ -95,7 +103,12 @@ export function getFlagCutPath(cut: FlagCut, w: number, h: number): string {
   }
 }
 
-export function buildDivisionSvg(layer: DivisionLayer, w: number, h: number): string {
+export function buildDivisionSvg(
+  layer: DivisionLayer,
+  w: number,
+  h: number,
+  cut: FlagCut = 'rectangle'
+): string {
   const c = layer.colors.length ? layer.colors : ['#003580', '#FFFFFF', '#C8102E'];
   const c0 = c[0] || '#003580';
   const c1 = c[1] || '#FFFFFF';
@@ -186,22 +199,81 @@ export function buildDivisionSvg(layer: DivisionLayer, w: number, h: number): st
       return bg + fimb + lines;
     }
 
-    case 'diagonal-bend': {
-      const band = Math.max(0.05, Math.min(0.45, layer.crossThickness || 0.2)) * h;
-      return [
-        `<polygon points="0,0 ${w},0 ${w},${h}" fill="${c0}" />`,
-        `<polygon points="0,0 0,${h} ${w},${h}" fill="${c2}" />`,
-        `<line x1="0" y1="0" x2="${w}" y2="${h}" stroke="${c1}" stroke-width="${band.toFixed(2)}" />`,
-      ].join('');
-    }
-
+    case 'diagonal-bend':
     case 'diagonal-sinister': {
-      const band = Math.max(0.05, Math.min(0.45, layer.crossThickness || 0.2)) * h;
-      return [
-        `<polygon points="0,0 ${w},0 0,${h}" fill="${c0}" />`,
-        `<polygon points="${w},0 ${w},${h} 0,${h}" fill="${c2}" />`,
-        `<line x1="0" y1="${h}" x2="${w}" y2="0" stroke="${c1}" stroke-width="${band.toFixed(2)}" />`,
-      ].join('');
+      const isSinister = layer.kind === 'diagonal-sinister';
+      const diag = Math.hypot(w, h);
+      // Extend line endpoints well past canvas corners so diagonal strokes never notch
+      const ext = 0.25;
+      const x1 = isSinister ? -w * ext : -w * ext;
+      const y1 = isSinister ? h * (1 + ext) : -h * ext;
+      const x2 = isSinister ? w * (1 + ext) : w * (1 + ext);
+      const y2 = isSinister ? -h * ext : h * (1 + ext);
+
+      // Unit normal perpendicular to diagonal (for parallel offset bands like Brunei)
+      const dx = w;
+      const dy = isSinister ? -h : h;
+      const nx = -dy / diag;
+      const ny = dx / diag;
+
+      const triA = isSinister
+        ? `<polygon points="0,0 ${w},0 0,${h}" fill="${c[0] || '#007A33'}" />`
+        : `<polygon points="0,0 ${w},0 ${w},${h}" fill="${c[0] || '#007A33'}" />`;
+      const triBColor = c[c.length - 1] || '#003087';
+      const triB = isSinister
+        ? `<polygon points="${w},0 ${w},${h} 0,${h}" fill="${triBColor}" />`
+        : `<polygon points="0,0 0,${h} ${w},${h}" fill="${triBColor}" />`;
+
+      // 2 colors: pure diagonal split, no central band
+      if (c.length <= 2) {
+        return triA + triB;
+      }
+
+      // Compute band widths relative to flag minor dimension / perpendicular projection
+      const perpSpan = (w * h) / diag;
+      const wts =
+        layer.weights && layer.weights.length === c.length
+          ? layer.weights.map((v) => Math.max(0.1, v))
+          : null;
+      const totalWt = wts ? wts.reduce((a, b) => a + b, 0) : 0;
+
+      // 3 colors: [top, band, bottom]
+      if (c.length === 3) {
+        const bandW = wts
+          ? Math.max(4, (perpSpan * 2 * wts[1]) / totalWt)
+          : Math.max(0.05, Math.min(0.45, layer.crossThickness || 0.2)) * h;
+        const fimbW =
+          layer.fimbriationColor && (layer.fimbriationWidth || 0) > 0
+            ? layer.fimbriationWidth! * h
+            : 0;
+        const fimb =
+          fimbW > 0
+            ? `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${layer.fimbriationColor}" stroke-width="${(bandW + fimbW * 2).toFixed(2)}" />`
+            : '';
+        const band = `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${c[1]}" stroke-width="${bandW.toFixed(2)}" />`;
+        return triA + triB + fimb + band;
+      }
+
+      // 4 colors (e.g. Brunei twin diagonal stripes): [top, upperStripe, lowerStripe, bottom]
+      if (c.length === 4) {
+        const bw1 = wts ? Math.max(4, (perpSpan * 2 * wts[1]) / totalWt) : h * 0.1;
+        const bw2 = wts ? Math.max(4, (perpSpan * 2 * wts[2]) / totalWt) : h * 0.1;
+        const off1 = -bw2 * 0.5;
+        const off2 = bw1 * 0.5;
+        const s1 = `<line x1="${(x1 + nx * off1).toFixed(1)}" y1="${(y1 + ny * off1).toFixed(1)}" x2="${(x2 + nx * off1).toFixed(1)}" y2="${(y2 + ny * off1).toFixed(1)}" stroke="${c[1]}" stroke-width="${bw1.toFixed(2)}" />`;
+        const s2 = `<line x1="${(x1 + nx * off2).toFixed(1)}" y1="${(y1 + ny * off2).toFixed(1)}" x2="${(x2 + nx * off2).toFixed(1)}" y2="${(y2 + ny * off2).toFixed(1)}" stroke="${c[2]}" stroke-width="${bw2.toFixed(2)}" />`;
+        return triA + triB + s1 + s2;
+      }
+
+      // 5+ colors (e.g. Tanzania, Namibia, DR Congo, Trinidad & Tobago, St Kitts): [top, fimb1, main, fimb2, bot]
+      const fimbW1 = wts ? Math.max(2, (perpSpan * 2 * wts[1]) / totalWt) : h * 0.04;
+      const mainW = wts ? Math.max(4, (perpSpan * 2 * wts[2]) / totalWt) : h * 0.18;
+      const fimbW2 = wts ? Math.max(2, (perpSpan * 2 * wts[3]) / totalWt) : fimbW1;
+      const outerW = mainW + fimbW1 + fimbW2;
+      const outerStroke = `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${c[1]}" stroke-width="${outerW.toFixed(2)}" />`;
+      const innerShift = (fimbW2 - fimbW1) * 0.5;
+      const mainStroke = `<line x1="${(x1 + nx * innerShift).toFixed(1)}" y1="${(y1 + ny * innerShift).toFixed(1)}" x2="${(x2 + nx * innerShift).toFixed(1)}" y2="${(y2 + ny * innerShift).toFixed(1)}" stroke="${c[2]}" stroke-width="${mainW.toFixed(2)}" />`;
+      return triA + triB + outerStroke + mainStroke;
     }
 
     case 'quarterly':
@@ -224,19 +296,48 @@ export function buildDivisionSvg(layer: DivisionLayer, w: number, h: number): st
     }
 
     case 'chevron': {
-      const tipX = w * Math.max(0.15, Math.min(0.85, layer.chevronDepth || 0.45));
+      const tipX = w * Math.max(0.15, Math.min(1, layer.chevronDepth || 0.45));
       const fimbW =
         layer.fimbriationColor && (layer.fimbriationWidth || 0) > 0
           ? layer.fimbriationWidth! * h
           : 0;
-      const top = `<rect x="0" y="0" width="${w}" height="${(h / 2 + 0.5).toFixed(2)}" fill="${c1}" />`;
-      const bot = `<rect x="0" y="${(h / 2).toFixed(2)}" width="${w}" height="${(h / 2 + 0.5).toFixed(2)}" fill="${c2}" />`;
+
+      // Render ALL horizontal stripes from c[1..], not just c[1] and c[2]!
+      const stripes = c.slice(1);
+      let bg = '';
+      if (stripes.length === 1 && stripes[0] === 'transparent') {
+        bg = '';
+      } else if (stripes.length > 0) {
+        const wts =
+          layer.weights && layer.weights.length === stripes.length
+            ? layer.weights.map((v) => Math.max(0.1, v))
+            : stripes.map(() => 1);
+        const total = wts.reduce((a, b) => a + b, 0);
+        let cursor = 0;
+        bg = stripes
+          .map((color, idx) => {
+            const sh = (h * wts[idx]) / total;
+            const y = cursor;
+            cursor += sh;
+            if (!color || color === 'transparent') return '';
+            return `<rect x="0" y="${y.toFixed(2)}" width="${w}" height="${(sh + 0.6).toFixed(2)}" fill="${color}" />`;
+          })
+          .join('');
+      }
+
+      // Perpendicular miter offset so fimbriation hugs both slanted edges evenly
+      const edgeLen = Math.hypot(tipX, h / 2);
+      const miterTip = fimbW > 0 ? tipX + (fimbW * edgeLen) / (h / 2) : tipX;
+      const miterY = fimbW > 0 ? (fimbW * edgeLen) / Math.max(1, tipX) : 0;
       const fimb =
         fimbW > 0
-          ? `<polygon points="0,0 ${(tipX + fimbW).toFixed(2)},${(h / 2).toFixed(2)} 0,${h}" fill="${layer.fimbriationColor}" />`
+          ? `<polygon points="0,${(-miterY).toFixed(2)} ${miterTip.toFixed(2)},${(h / 2).toFixed(2)} 0,${(h + miterY).toFixed(2)}" fill="${layer.fimbriationColor}" />`
           : '';
-      const tri = `<polygon points="0,0 ${tipX.toFixed(2)},${(h / 2).toFixed(2)} 0,${h}" fill="${c0}" />`;
-      return top + bot + fimb + tri;
+      const tri =
+        c0 === 'transparent'
+          ? ''
+          : `<polygon points="0,0 ${tipX.toFixed(2)},${(h / 2).toFixed(2)} 0,${h}" fill="${c0}" />`;
+      return bg + fimb + tri;
     }
 
     case 'pall': {
@@ -246,24 +347,34 @@ export function buildDivisionSvg(layer: DivisionLayer, w: number, h: number): st
         layer.fimbriationColor && (layer.fimbriationWidth || 0) > 0
           ? layer.fimbriationWidth! * h
           : 0;
+      const innerFimbColor = c[4];
       const cy = h / 2;
       const bgTop = `<rect x="0" y="0" width="${w}" height="${(cy + 0.5).toFixed(2)}" fill="${c2}" />`;
       const bgBot = `<rect x="0" y="${cy.toFixed(2)}" width="${w}" height="${(cy + 0.5).toFixed(2)}" fill="${c3}" />`;
       const yPath = `M 0 0 L ${tipX.toFixed(2)} ${cy.toFixed(2)} L ${w} ${cy.toFixed(2)} M 0 ${h} L ${tipX.toFixed(2)} ${cy.toFixed(2)}`;
       const yFimb =
         fimbW > 0
-          ? `<path d="${yPath}" fill="none" stroke="${layer.fimbriationColor}" stroke-width="${(thick + fimbW * 2).toFixed(2)}" stroke-linecap="square" />`
+          ? `<path d="${yPath}" fill="none" stroke="${layer.fimbriationColor}" stroke-width="${(thick + fimbW * 2).toFixed(2)}" stroke-linecap="square" stroke-linejoin="miter" />`
           : '';
-      const yMain = `<path d="${yPath}" fill="none" stroke="${c0}" stroke-width="${thick.toFixed(2)}" stroke-linecap="square" />`;
+      const yMain = `<path d="${yPath}" fill="none" stroke="${c0}" stroke-width="${thick.toFixed(2)}" stroke-linecap="square" stroke-linejoin="miter" />`;
+      const innerY =
+        innerFimbColor && c0 === '#000000'
+          ? `<path d="${yPath}" fill="none" stroke="${innerFimbColor}" stroke-width="${(thick * 0.42).toFixed(2)}" stroke-linecap="square" stroke-linejoin="miter" />`
+          : '';
       const innerTip = Math.max(20, tipX - thick * 0.72);
       const innerPad = thick * 0.48;
+      const goldTriPad = innerFimbColor && c0 !== '#000000' ? fimbW : 0;
+      const innerTriFimb =
+        goldTriPad > 0
+          ? `<polygon points="0,${Math.max(0, innerPad - goldTriPad).toFixed(2)} ${(innerTip + goldTriPad * 1.45).toFixed(2)},${cy.toFixed(2)} 0,${Math.min(h, h - innerPad + goldTriPad).toFixed(2)}" fill="${innerFimbColor}" />`
+          : '';
       const hoistTri = `<polygon points="0,${innerPad.toFixed(2)} ${innerTip.toFixed(2)},${cy.toFixed(2)} 0,${(h - innerPad).toFixed(2)}" fill="${c1}" />`;
-      return bgTop + bgBot + yFimb + yMain + hoistTri;
+      return bgTop + bgBot + yFimb + yMain + innerY + innerTriFimb + hoistTri;
     }
 
     case 'canton': {
-      const cw = w * Math.max(0.15, Math.min(0.75, layer.cantonWidth || 0.44));
-      const ch = h * Math.max(0.15, Math.min(0.75, layer.cantonHeight || 0.52));
+      const cw = w * Math.max(0.05, Math.min(1, layer.cantonWidth || 0.44));
+      const ch = h * Math.max(0.05, Math.min(1, layer.cantonHeight || 0.52));
       const bg = c0 === 'transparent' ? '' : `<rect x="0" y="0" width="${w}" height="${h}" fill="${c0}" />`;
       return `${bg}<rect x="0" y="0" width="${cw.toFixed(2)}" height="${ch.toFixed(2)}" fill="${c1}" />`;
     }
@@ -290,14 +401,20 @@ export function buildDivisionSvg(layer: DivisionLayer, w: number, h: number): st
     case 'border': {
       const bw = h * Math.max(0.02, Math.min(0.25, layer.borderWidth || 0.08));
       const inner = c0 === 'transparent' ? '' : `<rect x="0" y="0" width="${w}" height="${h}" fill="${c0}" />`;
+      if (cut !== 'rectangle' && cut !== 'custom-svg') {
+        const cutD = getFlagCutPath(cut, w, h);
+        const frame = `<path d="${cutD}" fill="none" stroke="${c1}" stroke-width="${(bw * 2).toFixed(2)}" stroke-linejoin="miter" stroke-miterlimit="10" />`;
+        return inner + frame;
+      }
       const frame = `<rect x="${(bw / 2).toFixed(2)}" y="${(bw / 2).toFixed(2)}" width="${Math.max(1, w - bw).toFixed(2)}" height="${Math.max(1, h - bw).toFixed(2)}" fill="none" stroke="${c1}" stroke-width="${bw.toFixed(2)}" />`;
       return inner + frame;
     }
 
     case 'serrated': {
+      // Convention: c[0] = serrated hoist color, c[1] = fly background color
       const teeth = Math.max(3, Math.min(24, Math.round(layer.rayCount || 9)));
-      const baseW = w * Math.max(0.12, Math.min(0.65, layer.chevronDepth || 0.3));
-      const tipW = baseW + w * Math.max(0.05, Math.min(0.25, layer.crossThickness || 0.12));
+      const baseW = w * Math.max(0.08, Math.min(0.65, layer.crossOffset || layer.chevronDepth || 0.28));
+      const tipW = baseW + w * Math.max(0.04, Math.min(0.25, layer.crossThickness || 0.1));
       const step = h / teeth;
       const pts: string[] = [`0,0`, `${baseW.toFixed(2)},0`];
       for (let i = 0; i < teeth; i++) {
@@ -442,13 +559,29 @@ export function buildShapeSvg(layer: ShapeLayer, boxW: number, boxH: number): st
     }
     case 'crescent': {
       const R = Math.min(rx, ry);
-      const r2 = R * Math.max(0.45, Math.min(1.05, layer.crescentScale || 0.82));
-      const dx = R * Math.max(0.05, Math.min(0.8, layer.crescentOffset || 0.25));
-      const d = [
-        `M ${cx} ${cy - R} A ${R} ${R} 0 1 0 ${cx} ${cy + R} A ${R} ${R} 0 1 0 ${cx} ${cy - R} Z`,
-        `M ${cx + dx} ${cy - r2} A ${r2} ${r2} 0 1 1 ${cx + dx} ${cy + r2} A ${r2} ${r2} 0 1 1 ${cx + dx} ${cy - r2} Z`,
-      ].join(' ');
-      return `<path d="${d}" fill="${layer.fill}" fill-rule="evenodd" ${strokeAttr} />`;
+      const r2 = R * Math.max(0.35, Math.min(1.05, layer.crescentScale || 0.82));
+      const dx = R * Math.max(0.05, Math.min(1.4, layer.crescentOffset || 0.25));
+      if (dx + r2 <= R) {
+        // Inner cutout is completely inside outer circle
+        const d = [
+          `M ${cx.toFixed(2)} ${(cy - R).toFixed(2)} A ${R.toFixed(2)} ${R.toFixed(2)} 0 1 0 ${cx.toFixed(2)} ${(cy + R).toFixed(2)} A ${R.toFixed(2)} ${R.toFixed(2)} 0 1 0 ${cx.toFixed(2)} ${(cy - R).toFixed(2)} Z`,
+          `M ${(cx + dx).toFixed(2)} ${(cy - r2).toFixed(2)} A ${r2.toFixed(2)} ${r2.toFixed(2)} 0 1 1 ${(cx + dx).toFixed(2)} ${(cy + r2).toFixed(2)} A ${r2.toFixed(2)} ${r2.toFixed(2)} 0 1 1 ${(cx + dx).toFixed(2)} ${(cy - r2).toFixed(2)} Z`,
+        ].join(' ');
+        return `<path d="${d}" fill="${layer.fill}" fill-rule="evenodd" ${strokeAttr} />`;
+      }
+      if (dx >= R + r2) {
+        return `<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${R.toFixed(2)}" fill="${layer.fill}" ${strokeAttr} />`;
+      }
+      // Exact circle-circle intersection arc geometry (clean open crescent tips, no D-lobe)
+      const a = (R * R - r2 * r2 + dx * dx) / (2 * dx);
+      const h = Math.sqrt(Math.max(0, R * R - a * a));
+      const ix = cx + a;
+      const iy1 = cy - h;
+      const iy2 = cy + h;
+      const largeArcOuter = a > 0 ? 1 : 0;
+      const largeArcInner = a - dx > 0 ? 1 : 0;
+      const d = `M ${ix.toFixed(2)} ${iy1.toFixed(2)} A ${R.toFixed(2)} ${R.toFixed(2)} 0 ${largeArcOuter} 0 ${ix.toFixed(2)} ${iy2.toFixed(2)} A ${r2.toFixed(2)} ${r2.toFixed(2)} 0 ${largeArcInner} 1 ${ix.toFixed(2)} ${iy1.toFixed(2)} Z`;
+      return `<path d="${d}" fill="${layer.fill}" ${strokeAttr} />`;
     }
     default:
       return '';

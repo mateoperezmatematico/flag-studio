@@ -5,6 +5,7 @@ export type FlagCut =
   | 'swallowtail'
   | 'swallowtail-tongue'
   | 'pennant'
+  | 'double-pennant'
   | 'burgee'
   | 'guidon'
   | 'gonfalon';
@@ -239,11 +240,32 @@ export interface FlagDocument {
   updatedAt: number;
 }
 
+export type PresetCategory =
+  | 'National'
+  | 'Territory'
+  | 'Subdivision'
+  | 'Historical'
+  | 'Heraldic'
+  | 'Naval';
+
+export interface PresetWikimediaEmblem {
+  fileTitle: string;
+  localUrl?: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  placeholderLayerId?: string;
+}
+
 export interface FlagPreset {
   id: string;
   name: string;
-  category: 'National' | 'Regional' | 'Historical' | 'Heraldic' | 'Naval';
+  category: PresetCategory;
+  region?: string;
   description: string;
+  wikimediaEmblems?: PresetWikimediaEmblem[];
   document: Omit<FlagDocument, 'id' | 'updatedAt'>;
 }
 

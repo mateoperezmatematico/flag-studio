@@ -81,6 +81,7 @@ export const FLAG_CUTS: { id: FlagCut; label: string; desc: string }[] = [
   { id: 'swallowtail', label: 'Swallowtail', desc: 'Notched naval & cavalry ensign' },
   { id: 'swallowtail-tongue', label: 'Triple Tail', desc: 'Scandinavian state & royal ensign' },
   { id: 'pennant', label: 'Pennant', desc: 'Tapering triangular streamer' },
+  { id: 'double-pennant', label: 'Double Pennant', desc: 'Nepali stacked twin-triangle banner' },
   { id: 'burgee', label: 'Burgee', desc: 'Tapering yacht & club swallowtail' },
   { id: 'guidon', label: 'Guidon', desc: 'Rounded-end swallowtail banner' },
   { id: 'gonfalon', label: 'Gonfalon', desc: 'Vertical banner with triple base' },
@@ -102,7 +103,7 @@ export const DIVISION_OPTIONS: { kind: DivisionKind; label: string; defaultColor
   { kind: 'canton', label: 'Canton Field', defaultColors: ['#FFFFFF', '#003580'] },
   { kind: 'rays', label: 'Sunburst Rays', defaultColors: ['#FFFFFF', '#BC002D'] },
   { kind: 'border', label: 'Bordure Frame', defaultColors: ['#007A33', '#FACC15'] },
-  { kind: 'serrated', label: 'Serrated Hoist', defaultColors: ['#8A1538', '#FFFFFF'] },
+  { kind: 'serrated', label: 'Serrated Hoist', defaultColors: ['#FFFFFF', '#8A1538'] },
   { kind: 'wavy-stripes', label: 'Wavy Stripes', defaultColors: ['#005EB8', '#FFFFFF', '#005EB8', '#FFFFFF'] },
   {
     kind: 'seychelles-rays',

@@ -37,7 +37,7 @@ export function buildLayerInnerSvg(
   if (!layer) return '';
 
   if (layer.type === 'division') {
-    return buildDivisionSvg(layer, canvasW, canvasH);
+    return buildDivisionSvg(layer, canvasW, canvasH, doc.cut);
   }
 
   const { w, h } = getLayerBox(layer, canvasW, canvasH);
@@ -171,7 +171,9 @@ export function buildStandaloneSvg(
     `  <g${filterDef ? ' filter="url(#flag-cut-fx)"' : ''}>`,
     `  <g ${validMask ? 'mask="url(#flag-cut-mask)"' : 'clip-path="url(#flag-cut-clip)"'}>`,
     `    <g${maskContentTransform ? ` transform="${maskContentTransform}"` : ''}>`,
-    `    <rect x="0" y="0" width="${canvasW}" height="${canvasH}" fill="${doc.backgroundColor}" />`,
+    ...(doc.backgroundColor !== 'transparent'
+      ? [`    <rect x="0" y="0" width="${canvasW}" height="${canvasH}" fill="${doc.backgroundColor}" />`]
+      : []),
     `    ${layersMarkup}`,
     `    </g>`,
     `  </g>`,

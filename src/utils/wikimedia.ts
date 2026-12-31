@@ -3,6 +3,7 @@ export interface WikimediaItem {
   title: string;
   cleanTitle: string;
   thumbUrl: string;
+  hiResThumbUrl?: string;
   svgUrl: string;
   pageUrl: string;
   width: number;
@@ -31,13 +32,13 @@ export const WIKIMEDIA_GROUPS: { id: WikimediaGroupId; label: string }[] = [
 ];
 
 export const QUICK_MAP_CHIPS: { label: string; query: string }[] = [
-  { label: 'France', query: 'France blank map silhouette' },
-  { label: 'USA', query: 'USA blank map silhouette' },
-  { label: 'Italy', query: 'Italy blank map silhouette' },
-  { label: 'Germany', query: 'Germany blank map silhouette' },
-  { label: 'Japan', query: 'Japan blank map silhouette' },
-  { label: 'Brazil', query: 'Brazil blank map silhouette' },
-  { label: 'Spain', query: 'Spain blank map silhouette' },
+  { label: 'France', query: 'France location map' },
+  { label: 'USA', query: 'United States blank map' },
+  { label: 'Italy', query: 'Italy blank map' },
+  { label: 'Germany', query: 'Germany location map' },
+  { label: 'Japan', query: 'Japan blank map' },
+  { label: 'Brazil', query: 'Brazil blank map' },
+  { label: 'Spain', query: 'Spain blank map' },
   { label: 'UK', query: 'United Kingdom blank map' },
   { label: 'Canada', query: 'Canada blank map' },
   { label: 'Mexico', query: 'Mexico blank map' },
@@ -250,11 +251,14 @@ export const WIKIMEDIA_CATEGORIES: WikimediaCategory[] = [
     group: 'heraldry',
     label: 'Coats of Arms',
     titles: [
-      'File:Coat_of_arms_of_Spain.svg',
+      'File:Coat_of_Arms_of_Spain.svg',
+      'File:Coat_of_arms_of_Portugal_(lesser).svg',
       'File:Coat_of_arms_of_Portugal.svg',
+      'File:Bundesschild.svg',
       'File:Coat_of_arms_of_Germany.svg',
+      'File:Lesser_coat_of_arms_of_Sweden.svg',
       'File:Coat_of_arms_of_Sweden.svg',
-      'File:Coat_of_arms_of_Poland.svg',
+      'File:Herb_Polski.svg',
       'File:Coat_of_arms_of_the_Czech_Republic.svg',
       'File:Coat_of_arms_of_Austria.svg',
       'File:Coat_of_arms_of_Switzerland.svg',
@@ -269,10 +273,10 @@ export const WIKIMEDIA_CATEGORIES: WikimediaCategory[] = [
     group: 'heraldry',
     label: 'Shields',
     titles: [
-      'File:Blason_ville_fr_Paris.svg',
+      'File:Blason_paris_75.svg',
       'File:Blason_ville_fr_Lyon.svg',
       'File:Blason_ville_fr_Marseille.svg',
-      'File:Blason_Royaume_de_France.svg',
+      'File:Arms_of_the_Kingdom_of_France.svg',
       'File:Escudo_de_Madrid.svg',
       'File:Blason_Normandie.svg',
       'File:Blason_Bretagne.svg',
@@ -288,7 +292,7 @@ export const WIKIMEDIA_CATEGORIES: WikimediaCategory[] = [
     group: 'heraldry',
     label: 'Eagles & Lions',
     titles: [
-      'File:Heraldic_Imperial_Eagle.svg',
+      'File:Arms_of_the_Holy_Roman_Empire_(after_1433).svg',
       'File:Double-headed_eagle_black.svg',
       'File:Meuble_héraldique_Lion_rampant.svg',
       'File:Meuble_héraldique_Aigle_éployée.svg',
@@ -317,7 +321,41 @@ export const WIKIMEDIA_CATEGORIES: WikimediaCategory[] = [
 
 const API_BASE = 'https://commons.wikimedia.org/w/api.php';
 const queryCache = new Map<string, WikimediaItem[]>();
+const titleCache = new Map<string, WikimediaItem>();
 const svgCache = new Map<string, string>();
+const inFlightTitles = new Map<string, Promise<WikimediaItem | null>>();
+
+function normalizeTitleKey(title: string): string {
+  return title.trim().replace(/_/g, ' ').toLowerCase();
+}
+
+async function fetchWithRetry(url: string, retries = 1): Promise<Response> {
+  let res = await fetch(url);
+  if ((res.status === 429 || res.status === 503) && retries > 0) {
+    const retryAfter = Number(res.headers.get('retry-after'));
+    const waitMs =
+      Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(5000, retryAfter * 1000)
+        : 900;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    res = await fetch(url);
+  }
+  return res;
+}
+
+export function getCachedWikimediaItem(fileTitle: string): WikimediaItem | undefined {
+  return titleCache.get(normalizeTitleKey(fileTitle));
+}
+
+export function getWikimediaFallbackThumbUrl(fileTitle: string, width = 250): string {
+  const fileName = fileTitle.replace(/^File:/i, '').replace(/ /g, '_');
+  return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(fileName)}?width=${width}`;
+}
+
+export function buildWikimediaFilePathFallbackSvg(fileTitle: string): string {
+  const url = getWikimediaFallbackThumbUrl(fileTitle, 500);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><image href="${url}" width="200" height="200" preserveAspectRatio="xMidYMid meet" /></svg>`;
+}
 
 function stripHtml(html?: string): string {
   if (!html) return '';
@@ -334,6 +372,7 @@ function parseApiPages(data: {
         imageinfo?: Array<{
           url?: string;
           thumburl?: string;
+          responsiveUrls?: Record<string, string>;
           descriptionurl?: string;
           mime?: string;
           width?: number;
@@ -360,11 +399,16 @@ function parseApiPages(data: {
       continue;
     }
     const cleanTitle = page.title.replace(/^File:/i, '').replace(/\.svg$/i, '').replace(/_/g, ' ');
-    items.push({
+    const thumbUrl = info.thumburl || info.url;
+    const hiResThumbUrl =
+      info.responsiveUrls?.['2'] ||
+      (info.thumburl ? upgradeThumbWidth(info.thumburl, 500) : info.url);
+    const item: WikimediaItem = {
       pageid: page.pageid,
       title: page.title,
       cleanTitle,
-      thumbUrl: info.thumburl || info.url,
+      thumbUrl,
+      hiResThumbUrl,
       svgUrl: info.url,
       pageUrl: info.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(page.title)}`,
       width: info.width || 100,
@@ -372,9 +416,102 @@ function parseApiPages(data: {
       size: info.size || 0,
       author: stripHtml(info.extmetadata?.Artist?.value) || 'Wikimedia Commons Contributor',
       license: stripHtml(info.extmetadata?.LicenseShortName?.value) || 'CC / Public Domain',
-    });
+    };
+    titleCache.set(normalizeTitleKey(item.title), item);
+    items.push(item);
   }
   return items;
+}
+
+export async function fetchWikimediaTitlesBatch(
+  titles: string[]
+): Promise<Record<string, WikimediaItem>> {
+  const result: Record<string, WikimediaItem> = {};
+  const missing: string[] = [];
+  const seenMissing = new Set<string>();
+
+  for (const rawTitle of titles) {
+    const key = normalizeTitleKey(rawTitle);
+    if (!key) continue;
+    const cached = titleCache.get(key);
+    if (cached) {
+      result[rawTitle] = cached;
+      result[cached.title] = cached;
+    } else if (!seenMissing.has(key)) {
+      seenMissing.add(key);
+      missing.push(rawTitle);
+    }
+  }
+
+  for (let i = 0; i < missing.length; i += 50) {
+    if (i > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    const chunk = missing.slice(i, i + 50);
+    const params = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      origin: '*',
+      redirects: '1',
+      titles: chunk.join('|'),
+      prop: 'imageinfo',
+      iiprop: 'url|mime|size|extmetadata',
+      iiurlwidth: '250',
+    });
+
+    const res = await fetchWithRetry(`${API_BASE}?${params.toString()}`);
+    if (!res.ok) throw new Error(`Wikimedia API returned ${res.status}`);
+    const data = await res.json();
+    const items = parseApiPages(data);
+
+    const byNorm = new Map<string, WikimediaItem>();
+    for (const item of items) {
+      byNorm.set(normalizeTitleKey(item.title), item);
+      result[item.title] = item;
+    }
+
+    const aliasMap = new Map<string, string>();
+    const normalized: Array<{ from: string; to: string }> = data.query?.normalized ?? [];
+    for (const n of normalized) {
+      aliasMap.set(normalizeTitleKey(n.from), normalizeTitleKey(n.to));
+    }
+    const redirects: Array<{ from: string; to: string }> = data.query?.redirects ?? [];
+    for (const r of redirects) {
+      aliasMap.set(normalizeTitleKey(r.from), normalizeTitleKey(r.to));
+    }
+
+    for (const reqTitle of chunk) {
+      let cur = normalizeTitleKey(reqTitle);
+      let hops = 0;
+      while (aliasMap.has(cur) && hops < 5) {
+        cur = aliasMap.get(cur)!;
+        hops++;
+      }
+      const resolved = byNorm.get(cur) ?? titleCache.get(cur);
+      if (resolved) {
+        result[reqTitle] = resolved;
+        titleCache.set(normalizeTitleKey(reqTitle), resolved);
+      }
+    }
+  }
+
+  return result;
+}
+
+export async function fetchWikimediaByTitle(fileTitle: string): Promise<WikimediaItem | null> {
+  const key = normalizeTitleKey(fileTitle);
+  const cached = titleCache.get(key);
+  if (cached) return cached;
+  const existing = inFlightTitles.get(key);
+  if (existing) return existing;
+
+  const promise = fetchWikimediaTitlesBatch([fileTitle])
+    .then((batch) => batch[fileTitle] ?? titleCache.get(key) ?? null)
+    .finally(() => {
+      inFlightTitles.delete(key);
+    });
+  inFlightTitles.set(key, promise);
+  return promise;
 }
 
 export async function searchWikimediaSvgs(query: string): Promise<WikimediaItem[]> {
@@ -393,10 +530,10 @@ export async function searchWikimediaSvgs(query: string): Promise<WikimediaItem[
     gsrlimit: '24',
     prop: 'imageinfo',
     iiprop: 'url|mime|size|extmetadata',
-    iiurlwidth: '220',
+    iiurlwidth: '250',
   });
 
-  const res = await fetch(`${API_BASE}?${params.toString()}`);
+  const res = await fetchWithRetry(`${API_BASE}?${params.toString()}`);
   if (!res.ok) throw new Error(`Wikimedia API returned ${res.status}`);
   const data = await res.json();
   const items = parseApiPages(data);
@@ -419,10 +556,10 @@ export async function fetchWikimediaCurated(categoryId: string): Promise<Wikimed
     titles: (cat.titles || []).join('|'),
     prop: 'imageinfo',
     iiprop: 'url|mime|size|extmetadata',
-    iiurlwidth: '220',
+    iiurlwidth: '250',
   });
 
-  const res = await fetch(`${API_BASE}?${params.toString()}`);
+  const res = await fetchWithRetry(`${API_BASE}?${params.toString()}`);
   if (!res.ok) throw new Error(`Wikimedia API returned ${res.status}`);
   const data = await res.json();
   const items = parseApiPages(data);
@@ -430,7 +567,7 @@ export async function fetchWikimediaCurated(categoryId: string): Promise<Wikimed
   return items;
 }
 
-function upgradeThumbWidth(thumbUrl: string, width = 1024): string {
+function upgradeThumbWidth(thumbUrl: string, width = 500): string {
   return thumbUrl.replace(/\/\d+px-([^/]+)$/, `/${width}px-$1`);
 }
 
@@ -443,13 +580,13 @@ export async function fetchWikimediaSvgSource(item: WikimediaItem): Promise<{
   }
 
   try {
-    const res = await fetch(item.svgUrl);
+    const res = await fetchWithRetry(item.svgUrl);
     if (!res.ok) throw new Error(`Failed to fetch SVG (${res.status})`);
     const text = await res.text();
     if (text.length > 4_500_000) {
       const w = item.width || 200;
       const h = item.height || 200;
-      const hiResThumb = upgradeThumbWidth(item.thumbUrl, 1024);
+      const hiResThumb = item.hiResThumbUrl || upgradeThumbWidth(item.thumbUrl, 500);
       const fallback = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><image href="${hiResThumb}" width="${w}" height="${h}" /></svg>`;
       return { rawSvg: fallback, isEmbeddedFallback: true };
     }
@@ -458,7 +595,7 @@ export async function fetchWikimediaSvgSource(item: WikimediaItem): Promise<{
   } catch {
     const w = item.width || 200;
     const h = item.height || 200;
-    const hiResThumb = upgradeThumbWidth(item.thumbUrl, 1024);
+    const hiResThumb = item.hiResThumbUrl || upgradeThumbWidth(item.thumbUrl, 500);
     const fallback = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><image href="${hiResThumb}" width="${w}" height="${h}" /></svg>`;
     return { rawSvg: fallback, isEmbeddedFallback: true };
   }

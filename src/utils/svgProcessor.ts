@@ -72,8 +72,30 @@ export function normalizeHexColor(raw: string): string | null {
   return null;
 }
 
+function cleanEditorNamespaces(raw: string): string {
+  let s = raw
+    .replace(/<sodipodi:[^>]*\/>/gi, '')
+    .replace(/<sodipodi:([a-zA-Z0-9_-]+)\b[^>]*>[\s\S]*?<\/sodipodi:\1>/gi, '')
+    .replace(/<inkscape:[^>]*\/>/gi, '')
+    .replace(/<inkscape:([a-zA-Z0-9_-]+)\b[^>]*>[\s\S]*?<\/inkscape:\1>/gi, '')
+    .replace(/<metadata\b[^>]*>[\s\S]*?<\/metadata>/gi, '')
+    .replace(/\s+(?:sodipodi|inkscape|rdf|dc|cc|osb):[a-zA-Z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
+
+  s = s.replace(/<svg\b([^>]*)>/i, (_full, attrs: string) => {
+    let nextAttrs = attrs;
+    if (!/\bxmlns\s*=/i.test(nextAttrs)) {
+      nextAttrs = ` xmlns="http://www.w3.org/2000/svg"${nextAttrs}`;
+    }
+    if (/xlink:/i.test(s) && !/\bxmlns:xlink\s*=/i.test(nextAttrs)) {
+      nextAttrs = ` xmlns:xlink="http://www.w3.org/1999/xlink"${nextAttrs}`;
+    }
+    return `<svg${nextAttrs}>`;
+  });
+  return s;
+}
+
 function wrapBareSvgSnippet(input: string): string {
-  const trimmed = input.trim();
+  const trimmed = cleanEditorNamespaces(input.trim());
   if (!trimmed) return '';
   if (/<svg[\s>]/i.test(trimmed)) {
     return trimmed;
@@ -211,23 +233,24 @@ export function parseAndSanitizeSvg(
   const parser = new DOMParser();
   const doc = parser.parseFromString(wrapped, 'image/svg+xml');
   const parserError = doc.querySelector('parsererror');
-  if (parserError) {
-    const errRes: ParsedSvgError = {
-      ok: false,
-      error: 'Invalid XML/SVG syntax. Check for unclosed tags or malformed attributes.',
-    };
-    setParseCache(cacheKey, errRes);
-    return errRes;
-  }
+  let root: Element | null = parserError ? null : doc.documentElement;
 
-  const root = doc.documentElement;
+  // Fallback to forgiving HTML5 SVG parsing if strict XML rejects minor editor quirks
   if (!root || root.tagName.toLowerCase() !== 'svg') {
-    const errRes: ParsedSvgError = {
-      ok: false,
-      error: 'Root element must be an <svg> element or valid SVG path markup.',
-    };
-    setParseCache(cacheKey, errRes);
-    return errRes;
+    const htmlDoc = parser.parseFromString(wrapped, 'text/html');
+    const htmlSvg = htmlDoc.querySelector('svg');
+    if (htmlSvg) {
+      root = htmlSvg;
+    } else {
+      const errRes: ParsedSvgError = {
+        ok: false,
+        error: parserError
+          ? 'Invalid XML/SVG syntax. Check for unclosed tags or malformed attributes.'
+          : 'Root element must be an <svg> element or valid SVG path markup.',
+      };
+      setParseCache(cacheKey, errRes);
+      return errRes;
+    }
   }
 
   // Strip unsafe tags and bulky RDF/Inkscape metadata blocks

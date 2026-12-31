@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   Code2,
   ExternalLink,
+  FlipHorizontal2,
+  FlipVertical2,
   Lock,
   Map as MapIcon,
   Plus,
@@ -428,6 +430,7 @@ export function RightInspector({
             label="Canvas Base"
             value={doc.backgroundColor}
             onChange={(hex) => onUpdateDocMeta({ backgroundColor: hex })}
+            allowTransparent
           />
 
           <div className="space-y-1.5">
@@ -660,7 +663,7 @@ export function RightInspector({
               <input
                 type="number"
                 min={5}
-                max={250}
+                max={350}
                 step={1}
                 value={Math.round(posLayer.width * 100)}
                 onChange={(e) => {
@@ -680,7 +683,7 @@ export function RightInspector({
               <input
                 type="number"
                 min={5}
-                max={250}
+                max={350}
                 step={1}
                 value={Math.round(posLayer.height * 100)}
                 onChange={(e) => {
@@ -697,10 +700,27 @@ export function RightInspector({
             </label>
           </div>
 
-          <label className="block space-y-1 text-[11px] text-slate-400">
-            <div className="flex justify-between">
+          <div className="space-y-1.5 text-[11px] text-slate-400">
+            <div className="flex items-center justify-between">
               <span>Rotation</span>
-              <span className="font-mono-code text-slate-200">{posLayer.rotation}°</span>
+              <label className="bg-[#0D0F14] border border-[#2A303E] rounded px-1.5 py-0.5 flex items-center gap-0.5 text-[11px]">
+                <input
+                  type="number"
+                  aria-label="Rotation Degrees"
+                  min={-180}
+                  max={180}
+                  step={1}
+                  value={posLayer.rotation}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (!Number.isFinite(v)) return;
+                    const clamped = Math.max(-180, Math.min(180, Math.round(v)));
+                    onUpdateLayer(posLayer.id, { rotation: clamped });
+                  }}
+                  className="w-11 bg-transparent text-right font-mono-code text-slate-100 outline-none"
+                />
+                <span className="text-slate-500">°</span>
+              </label>
             </div>
             <input
               type="range"
@@ -711,7 +731,47 @@ export function RightInspector({
               onChange={(e) => onUpdateLayer(posLayer.id, { rotation: Number(e.target.value) })}
               className="w-full accent-[#E5A93C]"
             />
-          </label>
+            <div className="grid grid-cols-6 gap-1">
+              {([-90, 0, 90, 180] as const).map((deg) => (
+                <button
+                  key={deg}
+                  type="button"
+                  onClick={() => onUpdateLayer(posLayer.id, { rotation: deg })}
+                  className={`py-1 rounded border text-[10px] font-mono-code transition-colors ${
+                    posLayer.rotation === deg
+                      ? 'bg-[#E5A93C]/20 border-[#E5A93C]/60 text-[#E5A93C]'
+                      : 'bg-[#1C202B] hover:bg-[#252A38] border-[#2A303E] text-slate-300'
+                  }`}
+                >
+                  {deg}°
+                </button>
+              ))}
+              <button
+                type="button"
+                title="Flip Horizontal"
+                onClick={() => onUpdateLayer(posLayer.id, { flipX: !posLayer.flipX })}
+                className={`py-1 rounded border flex items-center justify-center transition-colors ${
+                  posLayer.flipX
+                    ? 'bg-[#E5A93C]/20 border-[#E5A93C]/60 text-[#E5A93C]'
+                    : 'bg-[#1C202B] hover:bg-[#252A38] border-[#2A303E] text-slate-300'
+                }`}
+              >
+                <FlipHorizontal2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Flip Vertical"
+                onClick={() => onUpdateLayer(posLayer.id, { flipY: !posLayer.flipY })}
+                className={`py-1 rounded border flex items-center justify-center transition-colors ${
+                  posLayer.flipY
+                    ? 'bg-[#E5A93C]/20 border-[#E5A93C]/60 text-[#E5A93C]'
+                    : 'bg-[#1C202B] hover:bg-[#252A38] border-[#2A303E] text-slate-300'
+                }`}
+              >
+                <FlipVertical2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
 
           <div className="space-y-1.5">
             <div className="text-[10px] font-medium text-slate-400">Snap to Corners &amp; Sides</div>
@@ -968,8 +1028,8 @@ export function RightInspector({
                   </div>
                   <input
                     type="range"
-                    min={0.2}
-                    max={0.7}
+                    min={0.1}
+                    max={1}
                     step={0.01}
                     value={selectedLayer.cantonHeight}
                     onChange={(e) =>
@@ -989,8 +1049,8 @@ export function RightInspector({
                 </div>
                 <input
                   type="range"
-                  min={0.2}
-                  max={0.75}
+                  min={0.15}
+                  max={1}
                   step={0.01}
                   value={selectedLayer.chevronDepth}
                   onChange={(e) =>
@@ -1818,7 +1878,7 @@ export function RightInspector({
                 <input
                   type="number"
                   min={10}
-                  max={140}
+                  max={260}
                   value={selectedLayer.fontSize}
                   onChange={(e) =>
                     onUpdateLayer(selectedLayer.id, { fontSize: Number(e.target.value) || 32 })
@@ -1838,6 +1898,71 @@ export function RightInspector({
               value={selectedLayer.stroke}
               onChange={(hex) => onUpdateLayer(selectedLayer.id, { stroke: hex })}
             />
+
+            <label className="block space-y-1 text-[11px] text-slate-400">
+              <div className="flex justify-between">
+                <span>Outline Width</span>
+                <span className="font-mono-code text-slate-200">{selectedLayer.strokeWidth}px</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={12}
+                step={0.5}
+                value={selectedLayer.strokeWidth}
+                onChange={(e) =>
+                  onUpdateLayer(selectedLayer.id, { strokeWidth: Number(e.target.value) })
+                }
+                className="w-full accent-[#E5A93C]"
+              />
+            </label>
+
+            <div className="space-y-1 text-[11px] text-slate-400">
+              <div className="flex items-center justify-between">
+                <span>Rotation &amp; Mirror</span>
+                <span className="font-mono-code text-slate-200">{selectedLayer.rotation}°</span>
+              </div>
+              <div className="grid grid-cols-6 gap-1">
+                {([-90, 0, 90, 180] as const).map((deg) => (
+                  <button
+                    key={deg}
+                    type="button"
+                    onClick={() => onUpdateLayer(selectedLayer.id, { rotation: deg })}
+                    className={`py-1 rounded border text-[10px] font-mono-code transition-colors ${
+                      selectedLayer.rotation === deg
+                        ? 'bg-[#E5A93C]/20 border-[#E5A93C]/60 text-[#E5A93C]'
+                        : 'bg-[#1C202B] hover:bg-[#252A38] border-[#2A303E] text-slate-300'
+                    }`}
+                  >
+                    {deg}°
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  title="Mirror Text Horizontally"
+                  onClick={() => onUpdateLayer(selectedLayer.id, { flipX: !selectedLayer.flipX })}
+                  className={`py-1 rounded border flex items-center justify-center transition-colors ${
+                    selectedLayer.flipX
+                      ? 'bg-[#E5A93C]/20 border-[#E5A93C]/60 text-[#E5A93C]'
+                      : 'bg-[#1C202B] hover:bg-[#252A38] border-[#2A303E] text-slate-300'
+                  }`}
+                >
+                  <FlipHorizontal2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  title="Mirror Text Vertically"
+                  onClick={() => onUpdateLayer(selectedLayer.id, { flipY: !selectedLayer.flipY })}
+                  className={`py-1 rounded border flex items-center justify-center transition-colors ${
+                    selectedLayer.flipY
+                      ? 'bg-[#E5A93C]/20 border-[#E5A93C]/60 text-[#E5A93C]'
+                      : 'bg-[#1C202B] hover:bg-[#252A38] border-[#2A303E] text-slate-300'
+                  }`}
+                >
+                  <FlipVertical2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
 
             <label className="block space-y-1 text-[11px] text-slate-400">
               <div className="flex justify-between">

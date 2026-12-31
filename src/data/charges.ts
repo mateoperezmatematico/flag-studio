@@ -26,6 +26,17 @@ function starPoints(cx: number, cy: number, outerR: number, innerR: number, pts:
   return coords.join(' ');
 }
 
+function crescentPath(cx: number, cy: number, R: number, r2: number, dx: number): string {
+  const a = (R * R - r2 * r2 + dx * dx) / (2 * dx);
+  const h = Math.sqrt(Math.max(0, R * R - a * a));
+  const ix = cx + a;
+  const iy1 = cy - h;
+  const iy2 = cy + h;
+  const largeOuter = a > 0 ? 1 : 0;
+  const largeInner = a - dx > 0 ? 1 : 0;
+  return `M ${ix.toFixed(2)} ${iy1.toFixed(2)} A ${R.toFixed(2)} ${R.toFixed(2)} 0 ${largeOuter} 0 ${ix.toFixed(2)} ${iy2.toFixed(2)} A ${r2.toFixed(2)} ${r2.toFixed(2)} 0 ${largeInner} 1 ${ix.toFixed(2)} ${iy1.toFixed(2)} Z`;
+}
+
 function sunRaysPath(): string {
   const rays: string[] = [];
   for (let i = 0; i < 16; i++) {
@@ -86,11 +97,23 @@ export const CHARGES: ChargeDef[] = [
     markup: `<path d="${sunRaysPath()}" fill="{FILL}" /><circle cx="50" cy="50" r="22" fill="{FILL}" /><circle cx="50" cy="50" r="15" fill="{FILL2}" opacity="0.25" />`,
   },
   {
+    id: 'crescent',
+    name: 'Crescent Moon',
+    category: 'Stars & Celestial',
+    markup: `<path d="${crescentPath(48, 50, 40, 32, 10)}" fill="{FILL}" />`,
+  },
+  {
     id: 'crescent-star',
     name: 'Crescent & Star',
     category: 'Stars & Celestial',
     supportsSecondary: true,
-    markup: `<path d="M 55 12 A 38 38 0 1 0 55 88 A 30 30 0 1 1 55 12 Z" fill="{FILL}" /><polygon points="${starPoints(67, 50, 15, 6, 5, -18)}" fill="{FILL2}" />`,
+    markup: `<path d="${crescentPath(42, 50, 36, 29, 9)}" fill="{FILL}" /><polygon points="${starPoints(68, 50, 15, 6, 5, -18)}" fill="{FILL2}" />`,
+  },
+  {
+    id: 'star-david',
+    name: 'Star of David',
+    category: 'Stars & Celestial',
+    markup: `<polygon points="50,10 84.64,70 15.36,70" fill="none" stroke="{FILL}" stroke-width="7.5" stroke-linejoin="miter" /><polygon points="50,90 84.64,30 15.36,30" fill="none" stroke="{FILL}" stroke-width="7.5" stroke-linejoin="miter" />`,
   },
 
   // Heraldic Beasts

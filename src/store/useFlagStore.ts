@@ -161,6 +161,7 @@ type Action =
   | { type: 'UPDATE_DOC_META'; patch: DocMetaPatch }
   | { type: 'PROMOTE_SVG_TO_MASK'; layerId: string; customMask: CustomFlagMask }
   | { type: 'ADD_LAYER'; layer: FlagLayer; select?: boolean }
+  | { type: 'REPLACE_LAYER'; targetLayerId: string; layer: FlagLayer }
   | { type: 'UPDATE_LAYER'; id: string; patch: Partial<FlagLayer>; recordHistory?: boolean }
   | { type: 'COMMIT_SNAPSHOT'; snapshotBeforeDrag: FlagDocument }
   | { type: 'DELETE_LAYER'; id: string }
@@ -319,6 +320,34 @@ function reducer(state: StoreState, action: Action): StoreState {
         layers: [...state.present.layers, action.layer],
       };
       return pushHistory(state, next, action.select === false ? state.selectedLayerId : action.layer.id);
+    }
+
+    case 'REPLACE_LAYER': {
+      const idx = action.targetLayerId
+        ? state.present.layers.findIndex((l) => l.id === action.targetLayerId)
+        : -1;
+      const nextLayers =
+        idx >= 0
+          ? state.present.layers.map((l, i) => (i === idx ? action.layer : l))
+          : [...state.present.layers, action.layer];
+      const nextSelectedId =
+        idx >= 0
+          ? state.selectedLayerId === action.targetLayerId
+            ? action.layer.id
+            : state.selectedLayerId
+          : action.layer.id;
+      const nextSelectedIds =
+        idx >= 0
+          ? state.selectedLayerIds.map((id) =>
+              id === action.targetLayerId ? action.layer.id : id
+            )
+          : [action.layer.id];
+      return {
+        ...state,
+        present: { ...state.present, layers: nextLayers, updatedAt: Date.now() },
+        selectedLayerId: nextSelectedId,
+        selectedLayerIds: nextSelectedIds,
+      };
     }
 
     case 'UPDATE_LAYER': {
@@ -998,6 +1027,54 @@ export function useFlagStore() {
     []
   );
 
+  const replaceLayerWithSvg = useCallback(
+    (
+      targetLayerId: string,
+      rawSvgInput: string,
+      name: string,
+      transform: { x: number; y: number; width: number; height: number },
+      source?: SvgSourceMeta
+    ) => {
+      const id = makeId('svg');
+      const parsed = parseAndSanitizeSvg(rawSvgInput, id);
+      if (!parsed.ok) {
+        return { ok: false as const, error: parsed.error };
+      }
+      const colorMap: Record<string, string> = {};
+      for (const c of parsed.detectedColors) {
+        colorMap[c] = c;
+      }
+      const ar = Math.max(0.12, Math.min(4.5, parsed.aspectRatio || 1));
+      const fitScale = Math.min(transform.width / ar, transform.height);
+      const finalW = Number((ar * fitScale).toFixed(3));
+      const finalH = Number(fitScale.toFixed(3));
+      const layer: SvgLayer = {
+        id,
+        name,
+        type: 'svg',
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        x: transform.x,
+        y: transform.y,
+        width: finalW,
+        height: finalH,
+        rotation: 0,
+        flipX: false,
+        flipY: false,
+        rawSvg: parsed.sanitizedSvg,
+        viewBox: parsed.viewBox,
+        colorMap,
+        preserveAspectRatio: true,
+        source,
+      };
+      dispatch({ type: 'REPLACE_LAYER', targetLayerId, layer });
+      return { ok: true as const, layer };
+    },
+    []
+  );
+
   const importSvgAsFlagProject = useCallback(
     (rawSvgInput: string, name = 'Imported SVG Flag', overrideViewBox?: string) => {
       const id = makeId('svg');
@@ -1203,6 +1280,7 @@ export function useFlagStore() {
     addPatternLayer,
     addTextLayer,
     addSvgLayer,
+    replaceLayerWithSvg,
     loadWikimediaFlagAsBase,
     importSvgAsFlagProject,
     loadPreset,

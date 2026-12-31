@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { FlagLayer, GuideStyle, SvgLayer } from './types/flag';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FlagLayer, FlagPreset, GuideStyle, SvgLayer } from './types/flag';
 import { useFlagStore } from './store/useFlagStore';
 import { isPositionedLayer } from './utils/flagGeometry';
+import {
+  buildWikimediaFilePathFallbackSvg,
+  fetchWikimediaByTitle,
+  fetchWikimediaSvgSource,
+} from './utils/wikimedia';
 import { TopBar } from './components/TopBar';
 import { LeftSidebar, type LeftTab } from './components/LeftSidebar';
 import { FlagCanvas } from './components/FlagCanvas';
@@ -24,7 +29,9 @@ export default function App() {
   const [editingSvgLayerId, setEditingSvgLayerId] = useState<string | null>(null);
   const [waveOpen, setWaveOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [loadingPresetId, setLoadingPresetId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const presetReqIdRef = useRef(0);
 
   const notify = useCallback((message: string, kind: 'info' | 'error' = 'info') => {
     setToast({ message, kind });
@@ -42,6 +49,145 @@ export default function App() {
       return order[(order.indexOf(prev) + 1) % order.length];
     });
   }, []);
+
+  const handleLoadPreset = useCallback(
+    async (preset: FlagPreset) => {
+      const reqId = ++presetReqIdRef.current;
+      store.loadPreset(preset);
+      const emblems = preset.wikimediaEmblems ?? [];
+      if (emblems.length === 0) {
+        setLoadingPresetId(null);
+        notify(`Loaded "${preset.name}" preset.`);
+        return;
+      }
+
+      setLoadingPresetId(preset.id);
+      const allLocal = emblems.every((e) => Boolean(e.localUrl));
+      if (!allLocal) {
+        notify(`Loaded "${preset.name}" — fetching Wikimedia emblem...`);
+      }
+      try {
+        let loadedCount = 0;
+        let fallbackCount = 0;
+        for (const emblem of emblems) {
+          if (emblem.localUrl) {
+            const localRes = await fetch(emblem.localUrl);
+            if (presetReqIdRef.current !== reqId) return;
+            if (!localRes.ok) {
+              console.warn(`Failed to fetch local emblem ${emblem.localUrl}: HTTP ${localRes.status}`);
+              continue;
+            }
+            const rawSvg = await localRes.text();
+            if (presetReqIdRef.current !== reqId) return;
+            const pageUrl = `https://commons.wikimedia.org/wiki/${encodeURIComponent(emblem.fileTitle)}`;
+            const res = store.replaceLayerWithSvg(
+              emblem.placeholderLayerId ?? '',
+              rawSvg,
+              emblem.name,
+              {
+                x: emblem.x,
+                y: emblem.y,
+                width: emblem.width,
+                height: emblem.height,
+              },
+              {
+                provider: 'wikimedia',
+                title: emblem.fileTitle.replace(/^File:/i, '').replace(/\.svg$/i, '').replace(/_/g, ' '),
+                pageUrl,
+                author: 'Wikimedia Commons Contributor (background extracted)',
+                license: 'Public Domain / CC',
+              }
+            );
+            if (res.ok) loadedCount++;
+            else console.warn(`Failed to parse local emblem ${emblem.localUrl}:`, res.error);
+            continue;
+          }
+
+          let item = null;
+          try {
+            item = await fetchWikimediaByTitle(emblem.fileTitle);
+          } catch (err) {
+            console.warn(`Wikimedia API error for ${emblem.fileTitle}:`, err);
+          }
+          if (presetReqIdRef.current !== reqId) return;
+
+          if (!item) {
+            // Fall back directly to Wikimedia Special:FilePath so rate-limited API requests still load
+            const fallbackSvg = buildWikimediaFilePathFallbackSvg(emblem.fileTitle);
+            const res = store.replaceLayerWithSvg(
+              emblem.placeholderLayerId ?? '',
+              fallbackSvg,
+              emblem.name,
+              {
+                x: emblem.x,
+                y: emblem.y,
+                width: emblem.width,
+                height: emblem.height,
+              },
+              {
+                provider: 'wikimedia',
+                title: emblem.fileTitle.replace(/^File:/i, '').replace(/\.svg$/i, '').replace(/_/g, ' '),
+                pageUrl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(emblem.fileTitle)}`,
+                author: 'Wikimedia Commons Contributor',
+                license: 'CC / Public Domain',
+              }
+            );
+            if (res.ok) {
+              loadedCount++;
+              fallbackCount++;
+            } else {
+              console.warn(`Fallback failed for ${emblem.fileTitle}:`, res.error);
+            }
+            continue;
+          }
+
+          const { rawSvg, isEmbeddedFallback } = await fetchWikimediaSvgSource(item);
+          if (presetReqIdRef.current !== reqId) return;
+          if (isEmbeddedFallback) fallbackCount++;
+          const res = store.replaceLayerWithSvg(
+            emblem.placeholderLayerId ?? '',
+            rawSvg,
+            emblem.name,
+            {
+              x: emblem.x,
+              y: emblem.y,
+              width: emblem.width,
+              height: emblem.height,
+            },
+            {
+              provider: 'wikimedia',
+              title: item.cleanTitle,
+              pageUrl: item.pageUrl,
+              author: item.author,
+              license: item.license,
+              fallbackUrl: item.hiResThumbUrl || item.thumbUrl,
+            }
+          );
+          if (res.ok) loadedCount++;
+          else console.warn(`Failed to parse Wikimedia SVG ${emblem.fileTitle}:`, res.error);
+        }
+        if (presetReqIdRef.current !== reqId) return;
+        if (loadedCount > 0) {
+          notify(
+            fallbackCount > 0
+              ? `Loaded "${preset.name}" with Wikimedia emblem (hi-res preview fallback).`
+              : `Loaded "${preset.name}" with editable Wikimedia emblem!`
+          );
+        } else {
+          notify(`Loaded "${preset.name}" (emblem unavailable right now).`);
+        }
+      } catch {
+        if (presetReqIdRef.current === reqId) {
+          notify(`Loaded "${preset.name}" (offline — native layers only).`);
+        }
+      } finally {
+        if (presetReqIdRef.current === reqId) {
+          setLoadingPresetId(null);
+        }
+      }
+    },
+    [store, notify]
+  );
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -208,10 +354,8 @@ export default function App() {
             setPasteModalMode('layer');
             setPasteModalOpen(true);
           }}
-          onLoadPreset={(preset) => {
-            store.loadPreset(preset);
-            notify(`Loaded "${preset.name}" preset.`);
-          }}
+          loadingPresetId={loadingPresetId}
+          onLoadPreset={handleLoadPreset}
           onLoadBaseFlag={(rawSvg, name, source) => store.loadWikimediaFlagAsBase(rawSvg, name, source)}
           onImportSvg={(rawSvg, name, source) => store.addSvgLayer(rawSvg, name, source)}
           onUseSvgAsMask={(rawSvg, name, source) => store.setCustomMask(rawSvg, name, source)}

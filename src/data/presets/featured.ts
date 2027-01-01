@@ -156,7 +156,7 @@ export const FEATURED_PRESETS: FlagPreset[] = [
     bg: '#004990',
     desc: 'North Atlantic Treaty Organization blue field with compass rose',
     layers: [solid('p-nato-bg', '#004990')],
-    emblems: [{ file: 'File:Compass_rose_simple.svg', name: 'NATO Compass Rose', x: 0.5, y: 0.5, w: 0.58, h: 0.58 }],
+    emblems: [{ file: 'File:Blue_compass_rose.svg', localUrl: './emblems/nato-compass-rose.svg', name: 'NATO Compass Rose', x: 0.5, y: 0.5, w: 0.62, h: 0.62 }],
   }),
   makePreset({
     id: 'preset-costa-rica-state',

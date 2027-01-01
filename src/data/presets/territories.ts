@@ -394,8 +394,27 @@ export const TERRITORY_PRESETS: FlagPreset[] = [
     emblems: [{ file: 'File:Flag_of_Tibet.svg', localUrl: './emblems/tibet-emblem.svg', name: 'Tibetan Snow Lion Banner', x: 0.5, y: 0.5, w: 1.6, h: 1 }],
   }),
   makePreset({
-    id: 'tr-zz', name: 'Zanzibar', category: 'Territory', region: 'Other', ratio: [2, 3], bg: '#1EB53A',
+    id: 'tr-zz', name: 'Zanzibar', category: 'Territory', region: 'Other', ratio: [2, 3], bg: '#00A3DD',
     desc: 'Blue-black-green tricolour with Tanzanian canton',
-    layers: [hStripes('tr-zz-div', ['#00A3DD', '#000000', '#1EB53A']), cantonDiv('tr-zz-can', '#1EB53A', 0.4, 0.5)],
+    layers: [
+      hStripes('tr-zz-div', ['#00A3DD', '#000000', '#1EB53A']),
+      svgLayer({
+        id: 'tr-zz-can',
+        name: 'Flag of Tanzania Canton',
+        rawSvg:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 48">' +
+          '<rect width="72" height="48" fill="#1EB53A"/>' +
+          '<polygon points="0,48 72,48 72,0" fill="#00A3DD"/>' +
+          '<polygon points="0,36.58 54.87,0 72,0 72,11.42 17.13,48 0,48" fill="#FCD116"/>' +
+          '<polygon points="0,40.19 60.28,0 72,0 72,7.81 11.72,48 0,48" fill="#000000"/>' +
+          '</svg>',
+        viewBox: '0 0 72 48',
+        x: 1 / 6,
+        y: 1 / 6,
+        width: 0.5,
+        height: 1 / 3,
+        preserveAspectRatio: false,
+      }),
+    ],
   }),
 ];

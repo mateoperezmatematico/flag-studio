@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 48 189"><defs>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 42 189"><defs>
 		<clipPath id="p">
-			<path  d="m0 0h200v608h8v284l-8 8H0z"/>
+			<path  d="M0 0h200v900H0z"/>
 		</clipPath>
-	</defs><g transform="matrix(.21,0,0,.21,2,0)" clip-path="url(#p)" fill="#fff">
+	</defs><g transform="scale(.21)" clip-path="url(#p)" fill="#D22730">
 		<g id="b">
 			<path id="a" d="m36 0v14h-9v14H16v16H8v13H-8V24H8V6H-8V0zm26 77v15h-8v12h-8V92h-8V77h-8V57h8V42h8V30h8v12h8v15h8v20zm-17-1h10V58H45zM19 183h8v-18h-8zm54 0h8v-18h-8zM-8 305H6v13h6v16h9v15h12v-15h9v-16h8v-13H38v-15h21v10h13v17h11v19h-8v14h-7v13h-6v14h-9v12h-7v11h-9v14H24v-15h-9v-14H8v-9H-8v-23H8v-20H-8z"/>
 			<use xlink:href="#a" transform="matrix(-1,0,0,1,200,0)"/>

@@ -61,9 +61,12 @@ export const COUNTRY_PRESETS: FlagPreset[] = [
   }),
   makePreset({
     id: 'co-by', name: 'Belarus', category: 'National', region: 'Europe', ratio: [1, 2], bg: '#D22730',
-    desc: 'Red and green bicolour with traditional rushnik hoist ornament',
-    layers: [hStripes('co-by-div', ['#D22730', '#00AF66'], [2, 1])],
-    emblems: [{ file: 'File:Flag_of_Belarus.svg', localUrl: './emblems/belarus-ornament.svg', name: 'Rushnik Hoist Pattern', x: 0.0634, y: 0.5, w: 0.2537, h: 1 }],
+    desc: 'Red and green bicolour with white hoist band and red rushnyk ornament',
+    layers: [
+      hStripes('co-by-div', ['#D22730', '#00AF66'], [2, 1]),
+      cantonDiv('co-by-hoist', '#FFFFFF', 1 / 9, 1, 'White Hoist Band'),
+    ],
+    emblems: [{ file: 'File:Flag_of_Belarus.svg', localUrl: './emblems/belarus-ornament.svg', name: 'Rushnyk Hoist Ornament', x: 1 / 18, y: 0.5, w: 2 / 9, h: 1 }],
   }),
   makePreset({
     id: 'co-be', name: 'Belgium', category: 'National', region: 'Europe', ratio: [13, 15], bg: '#FAE042',
@@ -875,7 +878,7 @@ export const COUNTRY_PRESETS: FlagPreset[] = [
   makePreset({
     id: 'co-za', name: 'South Africa', category: 'National', region: 'Africa', ratio: [2, 3], bg: '#FFFFFF',
     desc: 'Fimbriated green pall with black hoist triangle',
-    layers: [pall('co-za-div', ['#007749', '#000000', '#E03C31', '#001489', '#FFB81C'], '#FFFFFF', 0.06, 0.2, 0.44)],
+    layers: [pall('co-za-div', ['#007749', '#000000', '#E03C31', '#001489', '#FFB81C'], '#FFFFFF', 1 / 15, 0.2, 0.5)],
   }),
   makePreset({
     id: 'co-ss', name: 'South Sudan', category: 'National', region: 'Africa', ratio: [1, 2], bg: '#FFFFFF',
@@ -1256,8 +1259,8 @@ export const COUNTRY_PRESETS: FlagPreset[] = [
   }),
   makePreset({
     id: 'co-vu', name: 'Vanuatu', category: 'National', region: 'Oceania', ratio: [3, 5], bg: '#009543',
-    desc: 'Red-green Y-pall fimbriated in gold and black with boar tusk',
-    layers: [pall('co-vu-div', ['#000000', '#000000', '#D21034', '#009543', '#FDCE12'], '#FDCE12', 0.04, 0.14, 0.44)],
-    emblems: [{ file: 'File:Flag_of_Vanuatu.svg', localUrl: './emblems/vanuatu-emblem.svg', name: 'Boar Tusk & Namele', x: 0.2527, y: 0.5, w: 0.8423, h: 0.8785 }],
+    desc: 'Red-green Y-pall fimbriated in black and gold with boar tusk and namele fronds',
+    layers: [pall('co-vu-div', ['#000000', '#000000', '#D21034', '#009543', '#FDCE12'], undefined, 0, 0.21, 0.47)],
+    emblems: [{ file: 'File:Flag_of_Vanuatu.svg', localUrl: './emblems/vanuatu-emblem.svg', name: 'Boar Tusk & Namele', x: 0.145, y: 0.5, w: 0.42, h: 0.438 }],
   }),
 ];

@@ -197,6 +197,17 @@ function buildHist(d: HistDef): FlagPreset {
   if (d.id === 'hi-ah') {
     layers.push({ ...hStripes(`${d.id}-hu`, ['#ED2939', '#FFFFFF', '#008D46']), clipRegion: 'right-half' as const });
   }
+  if (d.id === 'hi-kongo') {
+    layers.push(
+      charge({ id: `${d.id}-x`, name: 'Red X of Kongo', chargeId: 'cross-saltire', fill: '#CE1126', x: 0.5, y: 0.5, width: 0.68, height: 0.68 })
+    );
+  }
+  if (d.id === 'hi-burma-k') {
+    layers.push(disc(`${d.id}-disc`, '#DA291C', 0.38, 0.5, 0.66, 'Red Disc'));
+  }
+  if (d.id === 'hi-burma-1943') {
+    layers.push(disc(`${d.id}-disc`, '#FFFFFF', 0.5, 0.5, 0.66, 'White Disc'));
+  }
   if (d.id === 'hi-normandy') {
     layers.push(
       charge({ id: `${d.id}-l1`, name: 'Golden Leopard Top', chargeId: 'lion-rampant', fill: '#FACC15', x: 0.5, y: 0.32, width: 0.38, height: 0.32 }),
@@ -459,7 +470,8 @@ const DEFS: HistDef[] = [
   { id: 'hi-sarawak', name: 'Kingdom of Sarawak (1870–1946)', region: 'Asia', kind: 'cross', colors: ['#FFCC00', '#000000'], desc: 'White Rajahs black-red cross on yellow field' },
   { id: 'hi-majapahit', name: 'Majapahit Empire (Gula Kelapa)', region: 'Asia', kind: 'h', colors: ['#CE1126', '#FFFFFF', '#CE1126', '#FFFFFF', '#CE1126', '#FFFFFF', '#CE1126', '#FFFFFF', '#CE1126'], desc: 'Nine alternating red-white banners of Majapahit' },
   { id: 'hi-ph-1898', name: 'First Philippine Republic (1898)', region: 'Asia', ratio: [1, 2], kind: 'chev', colors: ['#FFFFFF', '#0038A8', '#CE1126'], desc: 'Original revolutionary sun flag', emblem: 'File:Flag_of_the_Philippines.svg', localUrl: './emblems/philippines-sun.svg', ex: 0.1556, ey: 0.5, ew: 0.6114, eh: 0.6114 },
-  { id: 'hi-burma-k', name: 'Konbaung Dynasty (Burma)', region: 'Asia', kind: 'solid', colors: ['#FFFFFF'], desc: 'Green peacock inside red disc' },
+  { id: 'hi-burma-k', name: 'Konbaung Dynasty (Burma)', region: 'Asia', cut: 'swallowtail-tongue', bg: 'transparent', kind: 'solid', colors: ['#FFFFFF'], desc: 'White triple-tailed banner with Burmese peacock on red disc', emblem: 'File:Flag_of_Burma_(1943–1945).svg', localUrl: './emblems/burma-peacock.svg', ex: 0.38, ey: 0.5, ew: 0.58, eh: 0.56 },
+  { id: 'hi-burma-1943', name: 'State of Burma (1943–1945)', region: 'Asia', kind: 'h', colors: ['#FECB00', '#009E49', '#DA291C'], desc: 'Yellow, green, and red tricolour with Burmese peacock on white disc', emblem: 'File:Flag_of_Burma_(1943–1945).svg', localUrl: './emblems/burma-peacock.svg', ex: 0.5, ey: 0.5, ew: 0.58, eh: 0.56 },
   { id: 'hi-tuva', name: 'Tannu Tuva (1943–1944)', region: 'Asia', ratio: [1, 2], kind: 'solid', colors: ['#CC0000'], desc: 'Crimson banner with golden hammer and sickle' },
   { id: 'hi-my-1950', name: 'Federation of Malaya (1950–1963)', region: 'Asia', ratio: [1, 2], kind: 'h', colors: Array.from({ length: 11 }, (_, i) => (i % 2 === 0 ? '#CC0001' : '#FFFFFF')), desc: '11-stripe predecessor of Malaysia' },
   { id: 'hi-ceylon', name: 'Dominion of Ceylon (1948–1972)', region: 'Asia', ratio: [1, 2], kind: 'solid', colors: ['#8D153A'], desc: 'Maroon lion banner of Ceylon', emblem: 'File:Flag_of_Sri_Lanka.svg', localUrl: './emblems/sri-lanka-lion.svg', ex: 0.6533, ey: 0.5, ew: 1.1707, eh: 0.784 },
@@ -495,7 +507,7 @@ const DEFS: HistDef[] = [
   { id: 'hi-ly-k', name: 'Kingdom of Libya (1951–1969)', region: 'Africa & MENA', ratio: [1, 2], kind: 'h', colors: ['#E70013', '#000000', '#239E46'], weights: [1, 2, 1], desc: 'Senussi-era banner (restored in 2011)' },
   { id: 'hi-et-emp', name: 'Ethiopian Empire (1897–1974)', region: 'Africa & MENA', kind: 'h', colors: ['#078930', '#FCDD09', '#DA121A'], desc: 'Imperial tricolour with Lion of Judah', emblem: 'File:Flag_of_Ethiopia_(1897–1974).svg', localUrl: './emblems/ethiopia-emp-lion.svg', ex: 0.5, ey: 0.4645, ew: 0.5287, eh: 0.431 },
   { id: 'hi-mali-emp', name: 'Mali Empire (Reconstructed)', region: 'Africa & MENA', kind: 'solid', colors: ['#FFFFFF'], desc: 'Mali Federation kanaga emblem banner', emblem: 'File:Flag_of_Mali_(1959–1961).svg', localUrl: './emblems/mali-kanaga.svg', ex: 0.5, ey: 0.5417, ew: 0.3489, eh: 0.6656 },
-  { id: 'hi-kongo', name: 'Kingdom of Kongo (17th c.)', region: 'Africa & MENA', kind: 'cross', colors: ['#0066CC', '#FFFFFF'], desc: 'Cross of Christ banner of Kongo monarchs' },
+  { id: 'hi-kongo', name: 'Kingdom of Kongo (17th c.)', region: 'Africa & MENA', kind: 'solid', colors: ['#FFFFFF'], desc: 'White banner with centered red cross (X) of the Kingdom of Kongo' },
   { id: 'hi-ashanti', name: 'Ashanti Empire', region: 'Africa & MENA', kind: 'h', colors: ['#FACC15', '#000000', '#006B3F'], desc: 'Gold, black, and green banner of Kumasi' },
   { id: 'hi-zulu', name: 'Kingdom of the Zulu (Reconstructed)', region: 'Africa & MENA', kind: 'h', colors: ['#000000', '#CC0000', '#FFFFFF'], desc: 'Traditional Nguni shield colour bands' },
   { id: 'hi-zanzibar-s', name: 'Sultanate of Zanzibar (1896–1963)', region: 'Africa & MENA', kind: 'solid', colors: ['#CC0000'], desc: 'Plain crimson banner of the Busaidi sultans' },

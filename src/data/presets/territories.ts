@@ -117,8 +117,20 @@ export const TERRITORY_PRESETS: FlagPreset[] = [
   }),
   makePreset({
     id: 'tr-gg', name: 'Guernsey', category: 'Territory', region: 'British', ratio: [2, 3], bg: '#FFFFFF',
-    desc: 'Red St George cross charged with golden Norman cross',
-    layers: [sCross('tr-gg-r', '#FFFFFF', '#E8112D', undefined, 0, 0.26), sCross('tr-gg-g', 'transparent', '#F9DD16', undefined, 0, 0.08)],
+    desc: 'Red St George cross charged with couped golden Norman cross',
+    layers: [
+      sCross('tr-gg-r', '#FFFFFF', '#E8112D', undefined, 0, 0.25),
+      svgLayer({
+        id: 'tr-gg-g',
+        name: 'Golden Norman Cross',
+        rawSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 18"><polygon points="8,0 12,0 11,1 11,8 19,8 20,7 20,11 19,10 11,10 11,17 12,18 8,18 9,17 9,10 1,10 0,11 0,7 1,8 9,8 9,1" fill="#F9DD16"/></svg>',
+        viewBox: '0 0 20 18',
+        x: 0.5,
+        y: 0.5,
+        width: 20 / 24,
+        height: 18 / 24,
+      }),
+    ],
   }),
   makePreset({
     id: 'tr-im', name: 'Isle of Man', category: 'Territory', region: 'British', ratio: [1, 2], bg: '#CF142B',
@@ -305,17 +317,17 @@ export const TERRITORY_PRESETS: FlagPreset[] = [
   }),
   makePreset({
     id: 'tr-cx', name: 'Christmas Island', category: 'Territory', region: 'Australia & NZ', ratio: [1, 2], bg: '#0021AD',
-    desc: 'Blue-green diagonal with golden bosun bird and Southern Cross',
+    desc: 'Blue-green diagonal with golden bosun bird, island map, and Southern Cross',
     layers: [
-      bend('tr-cx-div', ['#1C8A42', '#0021AD']),
-      disc('tr-cx-d', '#FFC61E', 0.5, 0.5, 0.36),
+      bend('tr-cx-div', ['#0DB02B', '#0021AD']),
+      disc('tr-cx-d', '#F7D116', 0.5, 0.5, 0.36),
       star('tr-cx-s1', '#FFFFFF', 0.175, 0.30, 0.13, 7),
       star('tr-cx-s2', '#FFFFFF', 0.175, 0.84, 0.13, 7),
       star('tr-cx-s3', '#FFFFFF', 0.06, 0.56, 0.13, 7),
       star('tr-cx-s4', '#FFFFFF', 0.285, 0.48, 0.13, 7),
       star('tr-cx-s5', '#FFFFFF', 0.22, 0.62, 0.085, 5),
     ],
-    emblems: [{ file: 'File:Flag_of_Christmas_Island.svg', localUrl: './emblems/christmas-bird.svg', name: 'Golden Bosun Bird', x: 0.689, y: 0.329, w: 1.051, h: 0.613 }],
+    emblems: [{ file: 'File:Flag_of_Christmas_Island.svg', localUrl: './emblems/christmas.svg', name: 'Bosun Bird & Island Map', x: 0.5, y: 0.5, w: 2, h: 1 }],
   }),
   makePreset({
     id: 'tr-cc', name: 'Cocos (Keeling) Islands', category: 'Territory', region: 'Australia & NZ', ratio: [1, 2], bg: '#006600',

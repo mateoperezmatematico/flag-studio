@@ -170,6 +170,12 @@ export const CHARGES: ChargeDef[] = [
     category: 'Crosses',
     markup: `<path d="M40 8 H60 V92 H40 Z M10 40 H90 V60 H10 Z" fill="{FILL}" /><circle cx="50" cy="50" r="24" fill="none" stroke="{FILL}" stroke-width="8" />`,
   },
+  {
+    id: 'cross-saltire',
+    name: 'Saltire Cross (X)',
+    category: 'Crosses',
+    markup: `<path d="M23.83 11.11 L50 37.27 L76.17 11.11 L88.89 23.83 L62.73 50 L88.89 76.17 L76.17 88.89 L50 62.73 L23.83 88.89 L11.11 76.17 L37.27 50 L11.11 23.83 Z" fill="{FILL}" />`,
+  },
 
   // Crowns & Royalty
   {

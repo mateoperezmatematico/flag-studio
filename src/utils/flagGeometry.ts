@@ -351,25 +351,62 @@ export function buildDivisionSvg(
       const cy = h / 2;
       const bgTop = `<rect x="0" y="0" width="${w}" height="${(cy + 0.5).toFixed(2)}" fill="${c2}" />`;
       const bgBot = `<rect x="0" y="${cy.toFixed(2)}" width="${w}" height="${(cy + 0.5).toFixed(2)}" fill="${c3}" />`;
-      const yPath = `M 0 0 L ${tipX.toFixed(2)} ${cy.toFixed(2)} L ${w} ${cy.toFixed(2)} M 0 ${h} L ${tipX.toFixed(2)} ${cy.toFixed(2)}`;
+      const L = Math.hypot(tipX, cy);
+
+      const buildPallYPolygon = (r: number): string => {
+        const xTop = Math.min(w, (r * L) / cy);
+        const xJoin = Math.min(w, tipX + (r * (L - tipX)) / cy);
+        const yTopBar = Math.max(0, cy - r);
+        const yBotBar = Math.min(h, cy + r);
+        const xInnerTip = tipX - (r * L) / cy;
+        const yInnerPad = (r * L) / tipX;
+        const pts: Array<[number, number]> = [
+          [0, 0],
+          [xTop, 0],
+          [xJoin, yTopBar],
+          [w, yTopBar],
+          [w, yBotBar],
+          [xJoin, yBotBar],
+          [xTop, h],
+          [0, h],
+        ];
+        if (xInnerTip > 0.5 && yInnerPad < cy - 0.5) {
+          pts.push([0, h - yInnerPad], [xInnerTip, cy], [0, yInnerPad]);
+        }
+        return pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+      };
+
+      const buildHoistTriPolygon = (r: number): string | null => {
+        const xTip = tipX - (r * L) / cy;
+        const yPad = (r * L) / tipX;
+        if (xTip <= 0.5 || yPad >= cy - 0.5) return null;
+        return `0,${yPad.toFixed(2)} ${xTip.toFixed(2)},${cy.toFixed(2)} 0,${(h - yPad).toFixed(2)}`;
+      };
+
+      const rMain = thick / 2;
       const yFimb =
         fimbW > 0
-          ? `<path d="${yPath}" fill="none" stroke="${layer.fimbriationColor}" stroke-width="${(thick + fimbW * 2).toFixed(2)}" stroke-linecap="square" stroke-linejoin="miter" />`
+          ? `<polygon points="${buildPallYPolygon(rMain + fimbW)}" fill="${layer.fimbriationColor}" />`
           : '';
-      const yMain = `<path d="${yPath}" fill="none" stroke="${c0}" stroke-width="${thick.toFixed(2)}" stroke-linecap="square" stroke-linejoin="miter" />`;
+      const goldTriPad = innerFimbColor && c0 !== '#000000' ? fimbW : 0;
+      const innerTriPts = goldTriPad > 0 ? buildHoistTriPolygon(Math.max(0, rMain - 2)) : null;
+      const innerTriFimb = innerTriPts
+        ? `<polygon points="${innerTriPts}" fill="${innerFimbColor}" />`
+        : '';
+      const yMain = `<polygon points="${buildPallYPolygon(rMain)}" fill="${c0}" />`;
       const innerY =
         innerFimbColor && c0 === '#000000'
-          ? `<path d="${yPath}" fill="none" stroke="${innerFimbColor}" stroke-width="${(thick * 0.42).toFixed(2)}" stroke-linecap="square" stroke-linejoin="miter" />`
+          ? `<polygon points="${buildPallYPolygon(thick * 0.21)}" fill="${innerFimbColor}" />`
           : '';
-      const innerTip = Math.max(20, tipX - thick * 0.72);
-      const innerPad = thick * 0.48;
-      const goldTriPad = innerFimbColor && c0 !== '#000000' ? fimbW : 0;
-      const innerTriFimb =
+      const rHoist =
         goldTriPad > 0
-          ? `<polygon points="0,${Math.max(0, innerPad - goldTriPad).toFixed(2)} ${(innerTip + goldTriPad * 1.45).toFixed(2)},${cy.toFixed(2)} 0,${Math.min(h, h - innerPad + goldTriPad).toFixed(2)}" fill="${innerFimbColor}" />`
-          : '';
-      const hoistTri = `<polygon points="0,${innerPad.toFixed(2)} ${innerTip.toFixed(2)},${cy.toFixed(2)} 0,${(h - innerPad).toFixed(2)}" fill="${c1}" />`;
-      return bgTop + bgBot + yFimb + yMain + innerY + innerTriFimb + hoistTri;
+          ? rMain + goldTriPad
+          : c1 === c0
+            ? Math.max(0, rMain - 1)
+            : rMain + fimbW;
+      const hoistPts = c1 && c1 !== 'transparent' ? buildHoistTriPolygon(rHoist) : null;
+      const hoistTri = hoistPts ? `<polygon points="${hoistPts}" fill="${c1}" />` : '';
+      return bgTop + bgBot + yFimb + innerTriFimb + yMain + innerY + hoistTri;
     }
 
     case 'canton': {

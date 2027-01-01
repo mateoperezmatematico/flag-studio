@@ -238,8 +238,16 @@ export const TERRITORY_PRESETS: FlagPreset[] = [
   }),
   makePreset({
     id: 'tr-tf', name: 'French Southern & Antarctic Lands', category: 'Territory', region: 'French', ratio: [2, 3], bg: '#002395',
-    desc: 'Blue field with French canton and TAAF monogram stars',
-    layers: [solid('tr-tf-bg', '#002395'), svgLayer({ id: 'tr-tf-fr', name: 'French Canton', rawSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><rect x="0" y="0" width="20" height="40" fill="#002395"/><rect x="20" y="0" width="20" height="40" fill="#FFFFFF"/><rect x="40" y="0" width="20" height="40" fill="#ED2939"/></svg>', viewBox: '0 0 60 40', x: 0.2, y: 0.2, width: 0.6, height: 0.4, preserveAspectRatio: false }), star('tr-tf-s1', '#FFFFFF', 0.68, 0.72, 0.1), star('tr-tf-s2', '#FFFFFF', 0.76, 0.82, 0.1), star('tr-tf-s3', '#FFFFFF', 0.84, 0.72, 0.1), star('tr-tf-s4', '#FFFFFF', 0.76, 0.6, 0.1), star('tr-tf-s5', '#FFFFFF', 0.76, 0.48, 0.1)],
+    desc: 'Blue field with white-bordered French canton and TAAF monogram stars',
+    layers: [
+      solid('tr-tf-bg', '#002395'),
+      star('tr-tf-s1', '#FFFFFF', 0.68, 0.72, 0.1),
+      star('tr-tf-s2', '#FFFFFF', 0.76, 0.82, 0.1),
+      star('tr-tf-s3', '#FFFFFF', 0.84, 0.72, 0.1),
+      star('tr-tf-s4', '#FFFFFF', 0.76, 0.6, 0.1),
+      star('tr-tf-s5', '#FFFFFF', 0.76, 0.48, 0.1),
+    ],
+    emblems: [{ file: 'File:Flag_of_France.svg', localUrl: './emblems/frech-flag.svg', name: 'French Tricolour Canton', x: 0.2, y: 0.2, w: 0.6, h: 0.4 }],
   }),
 
   // --- Dutch Caribbean (6) ---

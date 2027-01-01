@@ -51,6 +51,7 @@ const LOCAL_EMBLEM_METRICS: Record<string, { x: number; y: number; w: number; h:
   './emblems/murcia-charges.svg': { x: 0.5061, y: 0.4969, w: 1.4015, h: 0.9435 },
   './emblems/nb-emblem.svg': { x: 0.5, y: 0.5, w: 1.6, h: 1 },
   './emblems/new-mexico-zia.svg': { x: 0.5, y: 0.5, w: 0.489, h: 0.489 },
+  './emblems/northern-ireland.svg': { x: 0.5, y: 0.5, w: 0.75, h: 1 },
   './emblems/nova-scotia-shield.svg': { x: 0.5, y: 0.4938, w: 0.3083, h: 0.3833 },
   './emblems/nt-au-rose.svg': { x: 0.6454, y: 0.5204, w: 0.6183, h: 0.5782 },
   './emblems/nunavut-inuksuk.svg': { x: 0.4791, y: 0.5, w: 0.7525, h: 1 },
@@ -454,10 +455,10 @@ const ukSubPresets: FlagPreset[] = [
     emblems: [{ file: 'File:Flag_of_Wales.svg', localUrl: './emblems/wales-dragon.svg', name: 'Y Ddraig Goch (Red Dragon)', x: 0.5003, y: 0.4992, w: 1.359, h: 0.8595 }],
   }),
   makePreset({
-    id: 'sd-uk-ni', name: 'Northern Ireland (Ulster)', category: 'Subdivision', region: 'United Kingdom', ratio: [1, 2], bg: '#FFFFFF',
+    id: 'sd-uk-ni', name: 'Northern Ireland (Ulster)', category: 'Subdivision', region: 'United Kingdom', ratio: [2, 3], bg: '#FFFFFF',
     desc: 'Ulster Banner red cross with crowned star and Red Hand',
     layers: [sCross('sd-uk-ni-d', '#FFFFFF', '#CE1124', undefined, 0, 0.2)],
-    emblems: [{ file: 'File:Red_hand_of_Ulster.svg', name: 'Red Hand of Ulster', x: 0.5, y: 0.5, w: 0.36, h: 0.42, fallback: 'shield', fallbackColor: '#CE1124' }],
+    emblems: [{ file: 'Flag_of_Northern_Ireland_(Coat of arms, White)', localUrl: './emblems/northern-ireland.svg', name: 'Coat of Arms of Northern Ireland', x: 0.5, y: 0.5, w: 1.5, h: 1, fallback: 'shield', fallbackColor: '#CE1124' }],
   }),
 ];
 

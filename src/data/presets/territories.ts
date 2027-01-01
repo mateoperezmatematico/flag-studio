@@ -185,8 +185,12 @@ export const TERRITORY_PRESETS: FlagPreset[] = [
   }),
   makePreset({
     id: 'tr-wf', name: 'Wallis and Futuna', category: 'Territory', region: 'French', ratio: [2, 3], bg: '#ED2939',
-    desc: 'Crimson field with French tricolour canton and white saltire cross',
-    layers: [solid('tr-wf-bg', '#ED2939'), svgLayer({ id: 'tr-wf-fr', name: 'Tricolour Canton', rawSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><rect x="0" y="0" width="20" height="40" fill="#002395"/><rect x="20" y="0" width="20" height="40" fill="#FFFFFF"/><rect x="40" y="0" width="20" height="40" fill="#ED2939"/></svg>', viewBox: '0 0 60 40', x: 0.2, y: 0.2, width: 0.6, height: 0.4, preserveAspectRatio: false }), charge({ id: 'tr-wf-x', name: 'Maltese Saltire', chargeId: 'cross-maltese', fill: '#FFFFFF', x: 0.72, y: 0.5, width: 0.36, height: 0.36 })],
+    desc: 'Crimson field with white-bordered French tricolour canton and white saltire cross',
+    layers: [
+      solid('tr-wf-bg', '#ED2939'),
+      charge({ id: 'tr-wf-x', name: 'Maltese Saltire', chargeId: 'cross-maltese', fill: '#FFFFFF', x: 0.72, y: 0.5, width: 0.36, height: 0.36 }),
+    ],
+    emblems: [{ file: 'File:Flag_of_France.svg', localUrl: './emblems/frech-flag.svg', name: 'French Tricolour Canton', x: 0.2, y: 0.2, w: 0.6, h: 0.4 }],
   }),
   makePreset({
     id: 'tr-pm', name: 'Saint Pierre and Miquelon', category: 'Territory', region: 'French', ratio: [2, 3], bg: '#2B5CA8',

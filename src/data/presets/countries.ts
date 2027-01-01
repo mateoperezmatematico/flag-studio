@@ -1071,11 +1071,11 @@ export const COUNTRY_PRESETS: FlagPreset[] = [
   }),
   makePreset({
     id: 'co-hn', name: 'Honduras', category: 'National', region: 'Americas', ratio: [1, 2], bg: '#FFFFFF',
-    desc: 'Turquoise-white-turquoise triband with five arranged stars',
+    desc: 'Blue-white-Blue triband with five arranged stars',
     layers: [
-      hStripes('co-hn-div', ['#00BCE4', '#FFFFFF', '#00BCE4']),
-      star('co-hn-s1', '#00BCE4', 0.42, 0.42, 0.1), star('co-hn-s2', '#00BCE4', 0.58, 0.42, 0.1), star('co-hn-s3', '#00BCE4', 0.5, 0.5, 0.1),
-      star('co-hn-s4', '#00BCE4', 0.42, 0.58, 0.1), star('co-hn-s5', '#00BCE4', 0.58, 0.58, 0.1),
+      hStripes('co-hn-div', ['#000066', '#000066', '#000066']),
+      star('co-hn-s1', '#000066', 0.42, 0.42, 0.1), star('co-hn-s2', '#000066', 0.58, 0.42, 0.1), star('co-hn-s3', '#000066', 0.5, 0.5, 0.1),
+      star('co-hn-s4', '#000066', 0.42, 0.58, 0.1), star('co-hn-s5', '#000066', 0.58, 0.58, 0.1),
     ],
   }),
   makePreset({
